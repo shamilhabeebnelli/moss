@@ -91,6 +91,7 @@ export fn answer_updates(token, updates) -> number {
     if (is_err(sent)) {
       print("could not answer: " + error_of(sent));
     } else {
+      print("answered chat " + str(chat.id) + ": " + text);
       answered = answered + 1;
     }
   }

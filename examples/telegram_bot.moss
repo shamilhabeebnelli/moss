@@ -12,16 +12,16 @@ if (token == nil) {
     if (is_err(round)) {
       failures = failures + 1;
       print("poll failed: " + error_of(round));
-      if (failures > 5) {
-        print("giving up after five failures in a row");
-        break;
+      let wait = 3000 * failures;
+      if (wait > 30000) {
+        wait = 30000;
       }
-      sleep(3000);
+      sleep(wait);
     } else {
       failures = 0;
       offset = unwrap(round).offset;
       if (unwrap(round).seen == 0) {
-        sleep(1500);
+        sleep(4000);
       }
     }
   }
