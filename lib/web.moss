@@ -1,0 +1,40 @@
+fn router() {
+  return [];
+}
+
+fn route(routes, method, path, handler) {
+  push(routes, {method: method, path: path, handler: handler});
+  return routes;
+}
+
+fn get(routes, path, handler) {
+  return route(routes, "GET", path, handler);
+}
+
+fn post(routes, path, handler) {
+  return route(routes, "POST", path, handler);
+}
+
+fn dispatch(routes, req) {
+  for (entry in routes) {
+    let method_matches = entry.method == "*" or entry.method == req.method;
+    if (method_matches and entry.path == req.path) {
+      return entry.handler(req);
+    }
+  }
+  return nil;
+}
+
+fn respond(routes, req) {
+  let reply = dispatch(routes, req);
+  if (reply == nil) {
+    return status(404, html("<h1>not found</h1><p>no route for " + req.path + "</p>"));
+  }
+  return reply;
+}
+
+fn serve_routes(port, routes) {
+  serve(port, fn(req) {
+    return respond(routes, req);
+  });
+}

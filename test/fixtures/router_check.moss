@@ -1,0 +1,18 @@
+use "../../lib/web.moss";
+
+fn home(req) { return text("home"); }
+fn hello(req) { return text("hello " + query(req, "name", "stranger")); }
+fn api(req) { return json({ok: true}); }
+
+let routes = router();
+get(routes, "/", home);
+get(routes, "/hello", hello);
+get(routes, "/api", api);
+
+print(dispatch(routes, {method: "GET", path: "/", query: {}})["body"]);
+print(dispatch(routes, {method: "GET", path: "/hello", query: {name: "moss"}})["body"]);
+print(dispatch(routes, {method: "GET", path: "/api", query: {}})["body"]);
+let missing = dispatch(routes, {method: "GET", path: "/nope", query: {}});
+if (missing == nil) {
+  print("not found");
+}

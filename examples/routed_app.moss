@@ -1,0 +1,20 @@
+use "../lib/web.moss";
+
+fn home(req) {
+  return html("<h1>routed</h1><p>this page came from a route table written in moss.</p>");
+}
+
+fn hello(req) {
+  return html("<p>hello, " + query(req, "name", "stranger") + "</p>");
+}
+
+fn api(req) {
+  return json({ok: true, route: req.path});
+}
+
+let routes = router();
+get(routes, "/", home);
+get(routes, "/hello", hello);
+get(routes, "/api", api);
+
+serve_routes(8082, routes);

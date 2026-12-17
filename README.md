@@ -79,8 +79,24 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Two libraries ship in `lib/`: `text.moss` (repeat, titlecase, count_words) and `lists.moss`
-(contains_item, unique, max_of). `examples/libraries.moss` uses both.
+Three libraries ship in `lib/`: `text.moss` (repeat, titlecase, count_words), `lists.moss`
+(contains_item, unique, max_of) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+`dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
+use them.
+
+A routed application is a route table and a set of handler functions:
+
+```
+use "lib/web.moss";
+
+let routes = router();
+get(routes, "/", home);
+get(routes, "/hello", hello);
+serve_routes(8080, routes);
+```
+
+`dispatch` matches on method and path, calls the handler, and `respond` turns a missing route into a 404
+instead of a crash.
 
 `use` needs a file system, so it works from the command line and not in the playground; the playground
 says so plainly instead of failing quietly.
@@ -136,7 +152,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-55 tests, and they are the point:
+56 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -151,6 +167,8 @@ node bin/moss.js            # repl
   with a message a person can read.
 - **The standard library**: JSON round trips, number and string helpers, list sorting and summing, and
   each helper failing with its own message when handed the wrong type.
+- **The framework**: the router library dispatching by method and path, and a missing route answering
+  with a 404 rather than an error.
 - **The web layer**: a real HTTP test that spawns the server, fetches `/`, a query string, a JSON
   endpoint with its status code, and a 404, plus a program that never calls `serve` exiting with a
   message instead of hanging.
