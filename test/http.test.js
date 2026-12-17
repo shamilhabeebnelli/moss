@@ -85,3 +85,19 @@ test("something that is not a url is an error", () => {
 test("http without the command line says so plainly", () => {
   assert.match(runSource('print(error_of(http_get("http://example.com", nil)));'), /http needs the command line/);
 });
+
+test("the helper reports the request deadline and timeout code", () => {
+  assert.throws(() => requestSync({ url: `${BASE}/slow`, timeout: 1 }), /HTTP request exceeded 1 ms.*code=ETIMEDOUT/);
+});
+
+test("a refused TCP connection preserves the system diagnostics", () => {
+  assert.throws(() => requestSync({ url: "http://127.0.0.1:1", timeout: 1500 }), /code=ECONNREFUSED.*errno=.*syscall=connect/);
+});
+
+test("an invalid URL never prints the supplied path", () => {
+  assert.throws(() => requestSync({ url: "invalid private path" }), (error) => {
+    assert.match(error.message, /code=ERR_INVALID_URL/);
+    assert.doesNotMatch(error.message, /private path/);
+    return true;
+  });
+});

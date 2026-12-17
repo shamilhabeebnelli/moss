@@ -1,3 +1,4 @@
+import { defaultTimeout, describeError } from "./http-errors.js";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 
@@ -13,7 +14,7 @@ const send = (options) =>
     try {
       target = new URL(options.url);
     } catch {
-      reject(new Error(`not a url: ${options.url}`));
+      reject(Object.assign(new Error("invalid HTTP URL"), { code: "ERR_INVALID_URL" }));
       return;
     }
     if (target.protocol !== "https:" && target.protocol !== "http:") {
@@ -30,27 +31,34 @@ const send = (options) =>
       headers["content-length"] = Buffer.byteLength(body);
     }
     const open = target.protocol === "https:" ? httpsRequest : httpRequest;
-    const call = open(target, { method: options.method || "GET", headers, timeout: options.timeout || 60_000 }, (response) => {
+    const timeout = options.timeout ?? defaultTimeout;
+    const finish = (fn, value) => {
+      clearTimeout(timer);
+      fn(value);
+    };
+    const call = open(target, { method: options.method || "GET", headers }, (response) => {
       const chunks = [];
       response.on("data", (chunk) => chunks.push(chunk));
+      response.on("error", (error) => finish(reject, error));
       response.on("end", () => {
         const received = {};
         for (const [key, value] of Object.entries(response.headers)) {
           received[key] = Array.isArray(value) ? value.join(", ") : String(value);
         }
-        resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString("utf8"), headers: received });
+        finish(resolve, { status: response.statusCode, body: Buffer.concat(chunks).toString("utf8"), headers: received });
       });
     });
-    call.on("timeout", () => call.destroy(new Error(`no answer within ${options.timeout || 60_000}ms`)));
-    call.on("error", (error) => reject(new Error(error.message)));
+    const timer = setTimeout(() => {
+      call.destroy(Object.assign(new Error(`HTTP request exceeded ${timeout} ms`), { code: "ETIMEDOUT" }));
+    }, timeout);
+    call.on("error", (error) => finish(reject, error));
     if (body !== null) call.write(body);
     call.end();
   });
 
-const options = await read();
 try {
-  const result = await send(options);
+  const result = await send(await read());
   process.stdout.write(JSON.stringify({ ok: true, result }));
 } catch (error) {
-  process.stdout.write(JSON.stringify({ ok: false, error: error.message }));
+  process.stdout.write(JSON.stringify({ ok: false, error: describeError(error) }));
 }

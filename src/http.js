@@ -1,24 +1,35 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { defaultTimeout, helperGrace, describeError } from "./http-errors.js";
+
 const helper = fileURLToPath(new URL("./http-call.js", import.meta.url));
 
 export function requestSync(options) {
+  const timeout = options.timeout ?? defaultTimeout;
+  const deadline = timeout + helperGrace;
   const child = spawnSync(process.execPath, [helper], {
-    input: JSON.stringify(options),
+    input: JSON.stringify({ ...options, timeout }),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    timeout: (options.timeout || 30_000) + 10_000,
+    timeout: deadline,
+    killSignal: "SIGKILL",
   });
-  if (child.error) throw new Error(child.error.message);
+  if (child.error?.code === "ETIMEDOUT") throw new Error(`HTTP helper killed after ${deadline} ms (ETIMEDOUT)`);
+  if (child.error) throw new Error(`HTTP helper launch failed: ${describeError(child.error)}`);
+  if (child.signal) throw new Error(`HTTP helper killed by ${child.signal}`);
+  if (child.status !== 0) throw new Error(`HTTP helper exited with status ${child.status}`);
   const text = (child.stdout || "").trim();
-  if (!text) throw new Error((child.stderr || "the http helper said nothing").trim());
+  if (!text) throw new Error("HTTP helper exited without a response");
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
     throw new Error("the http helper answered with something that is not json");
   }
-  if (!parsed.ok) throw new Error(parsed.error || "the request failed");
+  if (parsed?.ok !== true) {
+    if (typeof parsed?.error === "string" && parsed.error.trim()) throw new Error(parsed.error);
+    throw new Error("HTTP helper returned a failure without diagnostics");
+  }
   return parsed.result;
 }
