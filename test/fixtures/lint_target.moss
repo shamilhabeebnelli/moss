@@ -1,0 +1,15 @@
+let unused = 1;
+
+let used = 2;
+
+print used;
+
+fn shadowing(used: number) {
+  let value = used + 1;
+  return value;
+}
+
+fn unreachable() {
+  return 1;
+  print "never";
+}

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
 import { format } from "../src/format.js";
 import { findTestFiles, runTests } from "../src/test-runner.js";
 import { traceSteps, profileLines } from "../src/trace.js";
+import { lint } from "../src/lint.js";
+import { parse } from "../src/parser.js";
 import { loadProgram, LoadError } from "../src/loader.js";
 import { loadModules, ModuleError } from "../src/modules.js";
 import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
@@ -29,11 +32,21 @@ const report = (error) => {
   console.error(`moss: ${error.message}`);
 };
 
+const findMossFiles = (directory, found = []) => {
+  for (const entry of readdirSync(directory)) {
+    if (entry === "node_modules" || entry === "moss_modules" || entry === ".git") continue;
+    const path = join(directory, entry);
+    if (statSync(path).isDirectory()) findMossFiles(path, found);
+    else if (path.endsWith(".moss")) found.push(path);
+  }
+  return found.sort();
+};
+
 const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init", "fmt", "check", "test", "trace"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check", "test", "trace", "lint"].includes(args[0]) ? args[0] : null;
 const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
 
 if (command === "get") {
@@ -230,6 +243,42 @@ if (command === "trace") {
     report(error);
     process.exit(1);
   }
+}
+
+if (command === "lint") {
+  const targets = args.slice(1).filter((arg) => !arg.startsWith("--"));
+  const strict = args.includes("--strict");
+  const files = targets.flatMap((target) => {
+    try {
+      return statSync(target).isDirectory() ? findMossFiles(target) : [target];
+    } catch {
+      return [target];
+    }
+  });
+  if (!files.length) {
+    console.error("moss: usage: moss lint [--strict] <file.moss|directory>...");
+    process.exit(2);
+  }
+  let total = 0;
+  for (const name of files) {
+    let warnings;
+    try {
+      warnings = lint(parse(readFileSync(name, "utf8")));
+    } catch (error) {
+      report(error);
+      process.exit(1);
+    }
+    for (const warning of warnings) {
+      console.log(`${name} ${warning.toString()}`);
+      total += 1;
+    }
+  }
+  if (total === 0) {
+    console.log(`moss: ${files.length} file(s) have nothing to complain about`);
+    process.exit(0);
+  }
+  console.log(`moss: ${total} warning(s)`);
+  process.exit(strict ? 1 : 0);
 }
 
 if (file) {

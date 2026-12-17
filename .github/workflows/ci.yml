@@ -18,6 +18,8 @@ jobs:
         run: node --test test/*.test.js
       - name: every source file is in the canonical layout
         run: node bin/moss.js fmt --check examples/*.moss lib/*.moss
+      - name: the linter finds nothing in the libraries
+        run: node bin/moss.js lint --strict lib
       - name: run the moss test suite in the repo
         run: node bin/moss.js test examples/tests
       - name: run an example

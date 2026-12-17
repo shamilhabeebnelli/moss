@@ -454,6 +454,17 @@ test("sorting a list keeps every item once", fn () {
 });
 ```
 
+`moss lint` reads a program without running it and complains about the things a type checker does not:
+a `let` that is never read, a name that hides an outer one, two declarations of the same name in one
+block, and a line sitting after a `return` that can never run. Warnings never fail the command unless
+`--strict` is passed, so it can be used while writing. Parameters and loop variables are not reported:
+the signature is often not yours to change.
+
+```
+moss lint examples
+moss lint --strict lib/text.moss
+```
+
 `moss trace` shows what the machine actually did: one line per instruction, with the source line it came
 from, so a wrong value can be followed back to the step that made it. It stops after 200 steps unless
 told otherwise. With `--profile` it runs the whole program and reports how many steps each line cost,
@@ -471,7 +482,7 @@ command to put in front of a commit.
 
 ## Tests
 
-188 tests, and they are the point:
+199 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -500,6 +511,10 @@ command to put in front of a commit.
 - **The test runner**: a passing file, a failing case naming both values, a failure not stopping the cases
   after it, a file with no cases reported as empty instead of passing, and `test()` outside `moss test`
   saying so rather than doing nothing.
+- **The linter**: an unused `let` named with its line, reads and assignments both counting as use, an
+  underscore name and a loop variable left alone, shadowing reported on the inner line, code after a
+  `return` reported as unreachable, a duplicate declaration caught, a closure keeping an outer variable
+  used, and the standard library linting clean.
 - **The trace**: a trace that stops at its limit and says so, a short program that finishes before it, every
   step carrying a line and an instruction, a loop line visited more than once, and a profile whose hottest
   line really is the most executed one.
