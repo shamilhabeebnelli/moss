@@ -1,0 +1,44 @@
+fn round_to(number, places) {
+  let factor = 1;
+  for (i in 0..places) {
+    factor = factor * 10;
+  }
+  return round(number * factor) / factor;
+}
+
+fn with_thousands(number) {
+  let negative = number < 0;
+  let digits = str(abs(round(number)));
+  let out = "";
+  let count = 0;
+  let index = len(digits) - 1;
+  while (index >= 0) {
+    out = digits[index] + out;
+    count = count + 1;
+    if (count % 3 == 0 and index > 0) {
+      out = "," + out;
+    }
+    index = index - 1;
+  }
+  if (negative) {
+    return "-" + out;
+  }
+  return out;
+}
+
+fn percent(part, whole) {
+  if (whole == 0) {
+    return 0;
+  }
+  return round_to((part / whole) * 100, 1);
+}
+
+fn clamp(number, low, high) {
+  if (number < low) {
+    return low;
+  }
+  if (number > high) {
+    return high;
+  }
+  return number;
+}

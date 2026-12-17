@@ -79,8 +79,8 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Three libraries ship in `lib/`: `text.moss` (repeat, titlecase, count_words), `lists.moss`
-(contains_item, unique, max_of) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+Seven libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
+`validate.moss`, `check.moss` (testing moss in moss) and `web.moss`, the framework: `router()`, `get()`, `post()`,
 `dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
 use them.
 
@@ -142,6 +142,11 @@ stay readable.
    limit so a runaway program stops instead of freezing the page.
 6. `playground/` - the browser page. Same modules, no build step.
 
+## Read the guide
+
+`GUIDE.md` is the language tour, the standard library reference, the library list, the framework
+walkthrough and how to test moss in moss.
+
 ## Run it
 
 ```
@@ -152,7 +157,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-56 tests, and they are the point:
+60 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -178,6 +183,9 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
 1. `break` jumped to an unpatched instruction address, which meant a null target and an infinite loop.
 2. `continue` in a `for` loop jumped back to the condition and skipped the increment, so the loop never
    advanced. It now jumps to the increment, and unwinds any scopes it is leaving on the way.
+3. The counter increment at the end of a `for` loop left its value on the stack instead of dropping it,
+   so every iteration leaked one slot and a call inside a loop eventually called a number. Found by a
+   library test, fixed with a pop.
 
 ## Where it does badly, stated plainly
 

@@ -1,0 +1,7 @@
+use "../../lib/check.moss";
+let report = new_report();
+assert_equal(report, "two plus two", 4, 4);
+assert_true(report, "truth", true);
+assert_equal(report, "one is two", 1, 2);
+print(str(report.passed) + " passed");
+print(summary(report));

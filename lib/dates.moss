@@ -1,0 +1,63 @@
+fn days_from_civil(year, month, day) {
+  let y = year;
+  if (month <= 2) {
+    y = y - 1;
+  }
+  let era = floor(y / 400);
+  let yoe = y - era * 400;
+  let shifted = month + 9;
+  if (month > 2) {
+    shifted = month - 3;
+  }
+  let doy = floor((153 * shifted + 2) / 5) + day - 1;
+  let doe = yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+fn civil_from_days(days) {
+  let z = days + 719468;
+  let era = floor(z / 146097);
+  let doe = z - era * 146097;
+  let yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365);
+  let y = yoe + era * 400;
+  let doy = doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100));
+  let mp = floor((5 * doy + 2) / 153);
+  let day = doy - floor((153 * mp + 2) / 5) + 1;
+  let month = mp + 3;
+  if (mp >= 10) {
+    month = mp - 9;
+    y = y + 1;
+  }
+  return {year: y, month: month, day: day};
+}
+
+fn pad(number, width) {
+  let text = str(number);
+  while (len(text) < width) {
+    text = "0" + text;
+  }
+  return text;
+}
+
+fn format_date(seconds) {
+  let days = floor(seconds / 86400);
+  let parts = civil_from_days(days);
+  return pad(parts.year, 4) + "-" + pad(parts.month, 2) + "-" + pad(parts.day, 2);
+}
+
+fn format_time(seconds) {
+  let rest = seconds - floor(seconds / 86400) * 86400;
+  let hours = floor(rest / 3600);
+  let minutes = floor((rest - hours * 3600) / 60);
+  return pad(hours, 2) + ":" + pad(minutes, 2);
+}
+
+fn weekday(seconds) {
+  let names = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
+  let days = floor(seconds / 86400);
+  let index = days - floor(days / 7) * 7;
+  if (index < 0) {
+    index = index + 7;
+  }
+  return names[index];
+}

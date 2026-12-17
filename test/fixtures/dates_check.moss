@@ -1,0 +1,7 @@
+use "../../lib/dates.moss";
+print(format_date(0));
+print(format_time(0));
+print(weekday(0));
+print(format_date(1765983600));
+print(format_time(1765983600));
+print(weekday(1765983600));

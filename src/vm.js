@@ -285,6 +285,8 @@ export function createBuiltins(output, host = null) {
     return fallback;
   });
 
+  define("clock", 0, () => Date.now() / 1000);
+
   define("serve", 2, (args, line) => {
     const [port, handler] = args;
     if (!isNumber(port)) throw new RuntimeError("serve() needs a port number", line);

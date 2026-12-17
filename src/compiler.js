@@ -181,6 +181,7 @@ class Compiler {
       this.emit("CONST", this.constant(1), node.line);
       this.emit("ADD", null, node.line);
       this.emit("SET", this.constant(iteratorName), node.line);
+      this.emit("POP", null, node.line);
       this.emit("JUMP", start, node.line);
       this.patch(exit, this.code.length);
       for (const jump of loop.exits) this.patch(jump, this.code.length);
@@ -213,6 +214,7 @@ class Compiler {
       this.emit("CONST", this.constant(1), node.line);
       this.emit("ADD", null, node.line);
       this.emit("SET", this.constant(indexName), node.line);
+      this.emit("POP", null, node.line);
       this.emit("JUMP", start, node.line);
       this.patch(exit, this.code.length);
       for (const jump of listLoop.exits) this.patch(jump, this.code.length);

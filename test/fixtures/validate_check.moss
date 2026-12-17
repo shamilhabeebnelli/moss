@@ -1,0 +1,7 @@
+use "../../lib/validate.moss";
+print(is_number_text("-12.5"));
+print(is_number_text("12a"));
+print(looks_like_email("a@b.com"));
+print(looks_like_email("nope"));
+print(required("", "name"));
+print(len(problems([["name", required("x", "name")], ["age", required("", "age")]])));

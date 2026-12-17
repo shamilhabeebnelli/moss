@@ -1,0 +1,62 @@
+fn is_empty(text) {
+  return len(trim(text)) == 0;
+}
+
+fn is_number_text(text) {
+  let clean = trim(text);
+  if (len(clean) == 0) {
+    return false;
+  }
+  let digits = 0;
+  for (character in split(clean, "")) {
+    if (character == ".") {
+      continue;
+    }
+    if (character == "-" and digits == 0) {
+      continue;
+    }
+    if (not contains("0123456789", character)) {
+      return false;
+    }
+    digits = digits + 1;
+  }
+  return digits > 0;
+}
+
+fn looks_like_email(text) {
+  let parts = split(text, "@");
+  if (len(parts) != 2) {
+    return false;
+  }
+  if (len(parts[0]) == 0) {
+    return false;
+  }
+  let domain = parts[1];
+  if (not contains(domain, ".")) {
+    return false;
+  }
+  if (contains(domain, " ")) {
+    return false;
+  }
+  return len(domain) > 3;
+}
+
+fn required(value, label) {
+  if (value == nil) {
+    return label + " is required";
+  }
+  if (type(value) == "string" and is_empty(value)) {
+    return label + " is required";
+  }
+  return nil;
+}
+
+fn problems(pairs) {
+  let out = [];
+  for (pair in pairs) {
+    if (pair[1] != nil) {
+      push(out, pair[1]);
+    }
+  }
+  return out;
+}

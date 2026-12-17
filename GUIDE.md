@@ -1,0 +1,176 @@
+# The moss guide
+
+moss is a small language you can learn in an afternoon and read in a sitting. This guide covers the
+language, the standard library, the libraries that ship with it, and the web framework.
+
+## Running a program
+
+```
+node bin/moss.js program.moss
+node bin/moss.js               # a repl, one line at a time
+node bin/moss.js --serve app.moss
+```
+
+Or open the playground and run in the browser.
+
+## Values
+
+Numbers, strings, booleans, `nil`, lists, maps and functions. There are no classes, no structs and no
+separate integer type: numbers are doubles.
+
+```
+let n = 42;
+let half = 3.5;
+let greeting = "hello";
+let ready = true;
+let nothing = nil;
+let items = [1, 2, 3];
+let person = {name: "ada", year: 1815};
+```
+
+## Variables and scope
+
+`let` declares, `=` assigns. Blocks create a scope, and inner declarations shadow outer ones.
+
+```
+let x = 1;
+{
+  let x = 2;
+  print(x);
+}
+print(x);
+```
+
+## Control flow
+
+```
+if (n > 10) { print("big"); } else if (n > 5) { print("middle"); } else { print("small"); }
+
+while (n > 0) { n = n - 1; }
+
+for (i in 0..10) { print(i); }          // 0 to 9
+for (item in items) { print(item); }    // every item
+
+for (i in 0..10) {
+  if (i == 3) { continue; }
+  if (i == 8) { break; }
+  print(i);
+}
+```
+
+`and`, `or`, `not` short circuit. `true`, `false` and `nil` are values, and only `false` and `nil` are
+falsy.
+
+## Functions
+
+```
+fn add(a, b) { return a + b; }
+
+let double = fn(n) { return n * 2; };
+
+fn counter(start) {
+  let n = start;
+  return fn() {
+    n = n + 1;
+    return n;
+  };
+}
+```
+
+Functions are values, so they go in lists and maps and come back out:
+
+```
+let handlers = {home: homePage, about: aboutPage};
+handlers["home"](req);
+```
+
+A function without a `return` gives back `nil`, and the checker warns you when that is probably a
+mistake.
+
+## Checking before it runs
+
+Before anything executes, moss reads the whole program and refuses:
+
+- a name that does not exist
+- a call with the wrong number of arguments, when it can see the function
+- a `return` outside a function
+
+Each one names the line. Runtime errors name the line too:
+
+```
+let x = 1;
+let y = x + nil;      // moss: cannot add a number and a nil at line 2
+```
+
+## The standard library
+
+| Area | Functions |
+| --- | --- |
+| text | `len` `str` `split` `join` `upper` `lower` `trim` `contains` `replace` `slice` |
+| numbers | `num` `abs` `floor` `ceil` `round` `sqrt` `min` `max` |
+| lists and maps | `push` `pop` `keys` `has` `sort` `reverse` `sum` `type` |
+| data | `json_parse` `json_stringify` |
+| web | `serve` `text` `html` `json` `status` `redirect` `query` |
+| misc | `print` `clock` |
+
+## Libraries
+
+A library is a moss file. `use "lib/text.moss";` pastes it in at compile time, once, with paths relative
+to the file that asked for it.
+
+```
+use "lib/text.moss";
+print(titlecase("the quick brown fox"));
+```
+
+What ships in `lib/`:
+
+- `text.moss` - `repeat`, `titlecase`, `count_words`
+- `lists.moss` - `contains_item`, `unique`, `max_of`
+- `numbers.moss` - `round_to`, `with_thousands`, `percent`, `clamp`
+- `dates.moss` - `format_date`, `format_time`, `weekday`, `days_from_civil`, `civil_from_days`
+- `validate.moss` - `is_empty`, `is_number_text`, `looks_like_email`, `required`, `problems`
+- `check.moss` - `new_report`, `assert_equal`, `assert_true`, `summary`
+- `web.moss` - the framework
+
+## The web framework
+
+```
+use "lib/web.moss";
+
+fn home(req) { return html("<h1>home</h1>"); }
+fn greet(req) { return html("<p>hello, " + query(req, "name", "stranger") + "</p>"); }
+
+let routes = router();
+get(routes, "/", home);
+get(routes, "/greet", greet);
+serve_routes(8080, routes);
+```
+
+A handler receives a map with `method`, `path`, `query`, `headers` and `body`, and returns a map with
+`status`, `body` and `type`. `text`, `html`, `json`, `status` and `redirect` build those maps. A path
+with no route answers 404 instead of crashing.
+
+```
+node bin/moss.js --serve app.moss
+```
+
+## Testing moss in moss
+
+`lib/check.moss` is small on purpose:
+
+```
+use "lib/check.moss";
+
+let report = new_report();
+assert_equal(report, "add", 2 + 2, 4);
+assert_true(report, "string compare", "a" == "a");
+print(summary(report));       // 2 checks passed
+```
+
+Run it with `node bin/moss.js tests.moss` and let the exit output be your test result.
+
+## What is not there
+
+No exceptions, no modules beyond textual `use`, no type system, no async, no threads, no integer type, no
+garbage collector of its own. The README keeps the full list, including what it costs.
