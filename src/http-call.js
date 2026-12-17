@@ -30,7 +30,7 @@ const send = (options) =>
       headers["content-length"] = Buffer.byteLength(body);
     }
     const open = target.protocol === "https:" ? httpsRequest : httpRequest;
-    const call = open(target, { method: options.method || "GET", headers, timeout: options.timeout || 30_000 }, (response) => {
+    const call = open(target, { method: options.method || "GET", headers, timeout: options.timeout || 60_000 }, (response) => {
       const chunks = [];
       response.on("data", (chunk) => chunks.push(chunk));
       response.on("end", () => {
@@ -41,7 +41,7 @@ const send = (options) =>
         resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString("utf8"), headers: received });
       });
     });
-    call.on("timeout", () => call.destroy(new Error(`no answer within ${options.timeout || 30_000}ms`)));
+    call.on("timeout", () => call.destroy(new Error(`no answer within ${options.timeout || 60_000}ms`)));
     call.on("error", (error) => reject(new Error(error.message)));
     if (body !== null) call.write(body);
     call.end();

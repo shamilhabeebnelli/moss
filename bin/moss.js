@@ -109,12 +109,12 @@ if (file) {
     const output = [];
     const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
-                                   onOutput: serve ? (line) => console.log(line) : null,
+                                   onOutput: (line) => console.log(line),
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: 500_000_000 });
     result.warnings = bytecode.warnings || [];
     for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);
-    if (result.output.length) console.log(result.output.join("\n"));
+
     if (serve) {
       if (!pending.length) {
         console.error("moss: this program never called serve(), so there is nothing to listen on");
@@ -141,7 +141,7 @@ if (file) {
     try {
       const result = evaluate(line);
       for (const warning of result.warnings) console.log(`warning: ${warning}`);
-      if (result.output.length) console.log(result.output.join("\n"));
+  
     } catch (error) {
       report(error);
     }
