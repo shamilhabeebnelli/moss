@@ -1,0 +1,19 @@
+use "../../lib/text.moss";
+
+test("trim takes the spaces off both ends", fn () {
+  assert_equal(trim("  moss  "), "moss");
+});
+
+test("upper and lower agree with each other", fn () {
+  assert_equal(upper("moss"), "MOSS");
+  assert_equal(lower("MOSS"), "moss");
+});
+
+test("sorting a list keeps every item once", fn () {
+  assert_equal(sort([3, 1, 2]), [1, 2, 3]);
+  assert_true(len([3, 1, 2]) == 3);
+});
+
+test("a map is compared by what is in it", fn () {
+  assert_equal({ name: "moss", version: 1 }, { version: 1, name: "moss" });
+});

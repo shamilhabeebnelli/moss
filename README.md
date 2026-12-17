@@ -438,13 +438,29 @@ moss fmt --check examples/*.moss
 moss fmt --stdout examples/fizzbuzz.moss > tidy.moss
 ```
 
+`moss test` runs the test cases in a program. A case is a `test()` call with a name and a function, and
+inside it `assert_equal` compares by value (lists and maps included) and `assert_true` takes a condition.
+A failing case prints what it expected and what it got, the cases after it still run, and the command
+exits 1. Files ending in `_test.moss` are found on their own, or point it at a directory.
+
+```
+moss test
+moss test examples/tests
+```
+
+```
+test("sorting a list keeps every item once", fn () {
+  assert_equal(sort([3, 1, 2]), [1, 2, 3]);
+});
+```
+
 `moss check` compiles a program and stops, without running it, so types, names and modules are all
 checked and the answer is a line saying it is clean or the error with its line number. That is the
 command to put in front of a commit.
 
 ## Tests
 
-175 tests, and they are the point:
+183 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -470,6 +486,9 @@ command to put in front of a commit.
   `moss_modules`.
 - **The framework**: the router library dispatching by method and path, and a missing route answering
   with a 404 rather than an error.
+- **The test runner**: a passing file, a failing case naming both values, a failure not stopping the cases
+  after it, a file with no cases reported as empty instead of passing, and `test()` outside `moss test`
+  saying so rather than doing nothing.
 - **The formatter**: every `.moss` file in the repo formatted and compared as a program tree, a second
   pass changing nothing, precedence parentheses added only where they are needed, and a deliberately
   messy file coming out in the canonical layout.

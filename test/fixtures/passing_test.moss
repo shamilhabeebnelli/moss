@@ -1,0 +1,7 @@
+test("addition still works", fn () {
+  assert_equal(1 + 1, 2);
+});
+
+test("a list compares by value", fn () {
+  assert_equal([1, 2], [1, 2]);
+});

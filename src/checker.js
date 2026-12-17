@@ -37,6 +37,8 @@ const BUILTIN_TYPES = new Map([
   ["parse_json", "fn(any) -> result<any>"],
   ["env", "fn(string) -> any"],
   ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
+  ["test", "fn(string, fn() -> any) -> nil"], ["assert_equal", "fn(any, any) -> nil"],
+  ["assert_true", "fn(boolean) -> nil"],
 ]);
 
 class Scope {

@@ -85,6 +85,24 @@ const equal = (left, right) => {
   return left === right;
 };
 
+const deepEqual = (left, right) => {
+  if (isList(left) && isList(right)) {
+    if (left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (!deepEqual(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  if (isMap(left) && isMap(right)) {
+    if (left.size !== right.size) return false;
+    for (const [key, value] of left) {
+      if (!right.has(key) || !deepEqual(value, right.get(key))) return false;
+    }
+    return true;
+  }
+  return equal(left, right);
+};
+
 const toJs = (value) => {
   if (value === null || value === undefined) return null;
   if (isList(value)) return value.map(toJs);
@@ -112,6 +130,7 @@ export function createBuiltins(output, host = null, controls = null) {
   const heap = controls ? controls.heap : null;
   const httpCall = controls && controls.http ? controls.http : null;
   const envCall = controls && controls.env ? controls.env : null;
+  const tests = controls && controls.tests ? controls.tests : null;
   const define = (name, arity, fn) => {
     const call = heap ? (args, line) => heap.track(fn(args, line)) : fn;
     builtins.set(name, { __mossFunction: true, builtin: true, name, arity, fn: call });
@@ -356,6 +375,25 @@ export function createBuiltins(output, host = null, controls = null) {
   });
 
   define("clock", 0, () => Date.now() / 1000);
+  define("test", 2, (args, line) => {
+    if (!tests) throw new RuntimeError("test() only runs under moss test", line);
+    if (!isString(args[0])) throw new RuntimeError("test() needs a name in quotes", line);
+    if (!args[1] || !args[1].__mossFunction) throw new RuntimeError("test() needs a function to run", line);
+    tests.register(args[0], args[1], line);
+    return null;
+  });
+  define("assert_equal", 2, (args, line) => {
+    if (!tests) throw new RuntimeError("assert_equal() only runs under moss test", line);
+    if (!deepEqual(args[0], args[1])) {
+      throw new RuntimeError(`expected ${formatValue(args[1])}, got ${formatValue(args[0])}`, line);
+    }
+    return null;
+  });
+  define("assert_true", 1, (args, line) => {
+    if (!tests) throw new RuntimeError("assert_true() only runs under moss test", line);
+    if (!args[0]) throw new RuntimeError(`expected a true value, got ${formatValue(args[0])}`, line);
+    return null;
+  });
 
   define("ok", 1, (args) => new Map([["ok", true], ["value", args[0]]]));
   define("err", 1, (args, line) => {
@@ -429,7 +467,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;

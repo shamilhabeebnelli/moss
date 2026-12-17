@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
 import { format } from "../src/format.js";
+import { findTestFiles, runTests } from "../src/test-runner.js";
 import { loadProgram, LoadError } from "../src/loader.js";
 import { loadModules, ModuleError } from "../src/modules.js";
 import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
@@ -31,7 +32,7 @@ const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init", "fmt", "check"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check", "test"].includes(args[0]) ? args[0] : null;
 const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
 
 if (command === "get") {
@@ -155,6 +156,40 @@ if (command === "check") {
     report(error);
     process.exit(1);
   }
+}
+
+if (command === "test") {
+  const targets = args.slice(1).filter((arg) => !arg.startsWith("--"));
+  const files = targets.length
+    ? targets.flatMap((target) => {
+        try {
+          return statSync(target).isDirectory() ? findTestFiles(target) : [target];
+        } catch {
+          return [target];
+        }
+      })
+    : findTestFiles(".");
+  if (!files.length) {
+    console.error(`moss: no ${"*_test.moss"} files found`);
+    process.exit(2);
+  }
+  let summary;
+  try {
+    summary = runTests(files, {});
+  } catch (error) {
+    report(error);
+    process.exit(1);
+  }
+  for (const file of summary.reports) {
+    console.log(`${file.file}`);
+    for (const item of file.cases) {
+      if (item.passed) console.log(`  ok   ${item.name}`);
+      else console.log(`  fail ${item.name}: ${item.message}`);
+    }
+    if (file.cases.length === 0) console.log("  (no test() cases in this file)");
+  }
+  console.log(`${summary.passed} passed, ${summary.failed} failed`);
+  process.exit(summary.failed > 0 ? 1 : 0);
 }
 
 if (file) {
