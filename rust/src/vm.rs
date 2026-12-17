@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, Located, Stmt};
 use crate::lexer;
 use crate::parser::Parser;
 use std::cell::RefCell;
@@ -59,7 +59,7 @@ impl MapValue {
 pub struct Function {
     pub name: String,
     pub params: Vec<String>,
-    pub body: Vec<Stmt>,
+    pub body: Vec<Located>,
     pub closure: Rc<RefCell<Env>>,
 }
 
@@ -110,27 +110,39 @@ impl Env {
     }
 
     fn get(scope: &Rc<RefCell<Env>>, name: &str) -> Option<Value> {
-        let mut current = Some(scope.clone());
-        while let Some(scope) = current {
-            let found = scope.borrow().vars.get(name).cloned();
-            if found.is_some() {
-                return found;
+        let mut current = scope.clone();
+        loop {
+            let borrow = current.borrow();
+            if let Some(found) = borrow.vars.get(name) {
+                return Some(found.clone());
             }
-            current = scope.borrow().parent.clone();
+            let parent = borrow.parent.clone();
+            drop(borrow);
+            match parent {
+                Some(next) => {
+                    let next_scope = next;
+                    current = next_scope;
+                }
+                None => return None,
+            }
         }
-        None
     }
 
     fn set(scope: &Rc<RefCell<Env>>, name: &str, value: Value) -> bool {
-        let mut current = Some(scope.clone());
-        while let Some(scope) = current {
-            if scope.borrow().vars.contains_key(name) {
-                scope.borrow_mut().vars.insert(name.to_string(), value);
+        let mut current = scope.clone();
+        loop {
+            let mut borrow = current.borrow_mut();
+            if let Some(slot) = borrow.vars.get_mut(name) {
+                *slot = value;
                 return true;
             }
-            current = scope.borrow().parent.clone();
+            let parent = borrow.parent.clone();
+            drop(borrow);
+            match parent {
+                Some(next) => current = next,
+                None => return false,
+            }
         }
-        false
     }
 }
 
@@ -179,7 +191,7 @@ impl Machine {
         let exports = Rc::new(RefCell::new(MapValue::new()));
         self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
         for statement in &program {
-            match statement {
+            match &statement.kind {
                 Stmt::ExportFunction { name, params, body, .. } => {
                     let function = Function {
                         name: name.clone(),
@@ -191,8 +203,8 @@ impl Machine {
                     Env::define(&scope, name, value.clone());
                     exports.borrow_mut().set(name.clone(), value);
                 }
-                other => {
-                    self.execute(other, scope.clone())?;
+                _ => {
+                    self.execute(&statement.kind, scope.clone())?;
                 }
             }
         }
@@ -201,14 +213,14 @@ impl Machine {
         Ok(module)
     }
 
-    pub fn run(&mut self, program: &[Stmt]) -> Result<(), String> {
+    pub fn run(&mut self, program: &[Located]) -> Result<(), String> {
         let globals = self.globals.clone();
         self.execute_block(program, globals)
     }
 
-    fn execute_block(&mut self, statements: &[Stmt], scope: Rc<RefCell<Env>>) -> Result<(), String> {
+    fn execute_block(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<(), String> {
         for statement in statements {
-            if let Flow::Return(value) = self.execute(statement, scope.clone())? {
+            if let Flow::Return(value) = self.execute(&statement.kind, scope.clone())? {
                 return Err(format!("return outside a function: {value}"));
             }
         }
@@ -323,9 +335,9 @@ impl Machine {
         }
     }
 
-    fn run_in(&mut self, statements: &[Stmt], scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
+    fn run_in(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
         for statement in statements {
-            match self.execute(statement, scope.clone())? {
+            match self.execute(&statement.kind, scope.clone())? {
                 Flow::Normal => {}
                 other => return Ok(other),
             }

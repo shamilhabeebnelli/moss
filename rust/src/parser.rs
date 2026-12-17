@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, Located, Stmt};
 use crate::lexer::{Token, TokenAt};
 use crate::types::Type;
 
@@ -99,22 +99,26 @@ impl Parser {
         }
     }
 
-    pub fn program(&mut self) -> PResult<Vec<Stmt>> {
+    pub fn program(&mut self) -> PResult<Vec<Located>> {
         let mut statements = Vec::new();
         while !matches!(self.peek(), Token::End) {
-            statements.push(self.statement()?);
+            let line = self.line();
+            let kind = self.statement()?;
+            statements.push(Located { line, kind });
         }
         Ok(statements)
     }
 
-    fn block(&mut self) -> PResult<Vec<Stmt>> {
+    fn block(&mut self) -> PResult<Vec<Located>> {
         self.expect_operator("{")?;
         let mut statements = Vec::new();
         while !self.check_operator("}") {
             if matches!(self.peek(), Token::End) {
                 return Err(format!("a block was never closed at line {}", self.line()));
             }
-            statements.push(self.statement()?);
+            let line = self.line();
+            let kind = self.statement()?;
+            statements.push(Located { line, kind });
         }
         self.expect_operator("}")?;
         Ok(statements)
@@ -217,7 +221,9 @@ impl Parser {
             if self.check_keyword("else") {
                 self.advance();
                 if self.check_keyword("if") {
-                    else_body.push(self.statement()?);
+                    let line = self.line();
+                    let kind = self.statement()?;
+                    else_body.push(Located { line, kind });
                 } else {
                     else_body = self.block()?;
                 }

@@ -21,7 +21,7 @@ test("the rust checker refuses what the reference checker refuses", { skip: buil
     assert.throws(() => compileModules(loadModules(file)), CheckError, `${file} passed the reference checker`);
     const answer = spawnSync(BINARY, [file], { encoding: "utf8" });
     assert.notEqual(answer.status, 0, `${file} ran on the rust engine`);
-    assert.match(answer.stderr, /moss-rs: /, `${file} gave no reason`);
+    assert.match(answer.stderr, /moss-rs: .+ at line \d+/, `${file} gave no reason with a line`);
   }
 });
 
@@ -38,5 +38,6 @@ test("the rust checker names the same mistakes", { skip: built ? false : "no rus
   for (const [name, pattern] of expected) {
     const answer = spawnSync(BINARY, [`test/fixtures/checker/${name}`], { encoding: "utf8" });
     assert.match(answer.stderr, pattern, `${name} did not say why`);
+    assert.match(answer.stderr, /at line \d+/, `${name} gave no line`);
   }
 });

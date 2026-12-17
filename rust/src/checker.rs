@@ -1,10 +1,11 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, Located, Stmt};
 use crate::types::Type;
 use std::collections::HashMap;
 
 pub struct Checker {
     scopes: Vec<HashMap<String, Type>>,
     returns: Vec<Option<Type>>,
+    line: usize,
 }
 
 type CResult<T> = Result<T, String>;
@@ -15,10 +16,10 @@ impl Checker {
         for (name, kind) in builtin_types() {
             globals.insert(name.to_string(), kind);
         }
-        Checker { scopes: vec![globals], returns: Vec::new() }
+        Checker { scopes: vec![globals], returns: Vec::new(), line: 0 }
     }
 
-    pub fn check(&mut self, program: &[Stmt]) -> CResult<()> {
+    pub fn check(&mut self, program: &[Located]) -> CResult<()> {
         self.block(program, false)
     }
 
@@ -45,7 +46,7 @@ impl Checker {
         self.scopes.pop();
     }
 
-    fn block(&mut self, statements: &[Stmt], scoped: bool) -> CResult<()> {
+    fn block(&mut self, statements: &[Located], scoped: bool) -> CResult<()> {
         if scoped {
             self.push();
         }
@@ -58,7 +59,19 @@ impl Checker {
         Ok(())
     }
 
-    fn statement(&mut self, statement: &Stmt) -> CResult<()> {
+    fn statement(&mut self, located: &Located) -> CResult<()> {
+        self.line = located.line;
+        let line = located.line;
+        self.kind(&located.kind).map_err(|error| {
+            if error.contains(" at line ") {
+                error
+            } else {
+                format!("{error} at line {line}")
+            }
+        })
+    }
+
+    fn kind(&mut self, statement: &Stmt) -> CResult<()> {
         match statement {
             Stmt::Let { name, hint, value } => {
                 if let (Some(Type::List(inner)), Some(Expr::List(items))) = (hint, value) {
@@ -137,7 +150,7 @@ impl Checker {
         }
     }
 
-    fn function(&mut self, params: &[(String, Option<Type>)], returns: &Option<Type>, body: &[Stmt], _name: &str) -> CResult<()> {
+    fn function(&mut self, params: &[(String, Option<Type>)], returns: &Option<Type>, body: &[Located], _name: &str) -> CResult<()> {
         self.push();
         for (param, hint) in params {
             self.declare(param, hint.clone().unwrap_or(Type::Any));

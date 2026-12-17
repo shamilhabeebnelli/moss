@@ -1,6 +1,12 @@
 use crate::types::Type;
 
 #[derive(Debug, Clone)]
+pub struct Located {
+    pub line: usize,
+    pub kind: Stmt,
+}
+
+#[derive(Debug, Clone)]
 pub enum Expr {
     Number(f64),
     Text(String),
@@ -19,24 +25,24 @@ pub enum Expr {
     Assign { name: String, value: Box<Expr> },
     Range { from: Box<Expr>, to: Box<Expr> },
     Try(Box<Expr>),
-    Lambda { params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
+    Lambda { params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Located> },
 }
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Let { name: String, hint: Option<Type>, value: Option<Expr> },
-    Function { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
+    Function { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Located> },
     Print(Expr),
     Expression(Expr),
-    If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
-    While { condition: Expr, body: Vec<Stmt> },
-    For { name: String, iterable: Expr, body: Vec<Stmt> },
+    If { condition: Expr, then_body: Vec<Located>, else_body: Vec<Located> },
+    While { condition: Expr, body: Vec<Located> },
+    For { name: String, iterable: Expr, body: Vec<Located> },
     Return(Option<Expr>),
     Break,
     Continue,
-    Block(Vec<Stmt>),
+    Block(Vec<Located>),
     Import { path: String, alias: String },
     Use { path: String },
     Module { name: String },
-    ExportFunction { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
+    ExportFunction { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Located> },
 }

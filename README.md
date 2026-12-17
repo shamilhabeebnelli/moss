@@ -355,11 +355,11 @@ Numbers from a 2-core Xeon container, 17 December 2026:
 
 | task | moss on node | moss on rust | python | node |
 | --- | --- | --- | --- | --- |
-| sum_loop | 1.89s | 1.06s | 0.32s | 0.03s |
+| sum_loop | 1.85s | 0.85s | 0.32s | 0.03s |
 | fib | 0.16s | 0.03s | 0.02s | 0.02s |
-| list_push | 0.72s | 0.08s | 0.03s | 0.03s |
+| list_push | 0.73s | 0.07s | 0.03s | 0.03s |
 | string_build | 0.08s | 0.00s | 0.01s | 0.02s |
-| map_build | 0.50s | 0.10s | 0.06s | 0.06s |
+| map_build | 0.53s | 0.09s | 0.06s | 0.07s |
 
 Ruby was not installed on that machine, so it is left out; the runner prints it when it is there.
 
@@ -373,7 +373,8 @@ What was changed against the measurement, and what was thrown away because it me
 in the commits and in `bench/RESULTS.md` history: the Node interpreter lost a per-instruction allocation
 and a per-step method call; a numeric opcode table was tried and removed for being 50% slower on
 `sum_loop`; the Rust map started as a vector of pairs and became a vector plus an index, which took
-`map_build` from 23s to 0.10s.
+`map_build` from 23s to 0.10s; the Rust name lookup stopped probing each scope twice, which took
+`sum_loop` from 1.06s to 0.85s.
 
 ## How it works
 
