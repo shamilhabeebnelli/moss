@@ -534,6 +534,13 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
    so every iteration leaked one slot and a call inside a loop eventually called a number. Found by a
    library test, fixed with a pop.
 
+## The specification
+
+`SPEC.md` is the language reference: the tokens, the grammar with its precedence table, the values and
+their types, every statement, functions and closures, modules and packages, errors as values, the
+collector, the server, the built-ins, the tooling commands and the versioning rule. Where it and the
+code disagree, the code is right and the spec is the bug.
+
 ## Where it does badly, stated plainly
 
 - **Name lookup walks the environment chain at runtime.** A real compiler resolves each name to a slot
