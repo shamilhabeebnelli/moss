@@ -312,7 +312,31 @@ Collection happens by itself every 4000 allocations and `gc()` forces a pass. A 
 captured alive, a cycle that nothing outside points at is collected, and a handler passed to `serve()`
 is pinned so the server can call it later.
 
+## Concurrency
+
+A served program runs on a pool of workers: four by default, `--workers N` to change it.
+
+```
+node bin/moss.js --serve app.moss --workers 8
+```
+
+Each worker loads the program once and then serves one request at a time. A request that arrives while
+every worker is busy waits in a queue. That is the whole model: no threads you can share values between,
+no locks, no `await`.
+
+```
+fn slow(req) {
+  sleep(300);
+  return text("slow done");
+}
+```
+
+`sleep(milliseconds)` stops the worker it runs on, so a handler that sleeps is slow for whoever else is
+queued behind it on that worker and invisible to the others. Globals are per worker: a visit counter
+kept in a global counts visits to that worker, not to the server.
+
 ## What is not there
 
-No exceptions, no exhaustiveness checking, no async, no threads, no integer type, no moving collector,
-no weak references. The README keeps the full list, including what it costs.
+No exceptions, no exhaustiveness checking, no async, no shared-memory threads, no outbound HTTP client
+yet, no integer type, no moving collector, no weak references. The README keeps the full list, including
+what it costs.

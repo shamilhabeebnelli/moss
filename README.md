@@ -284,6 +284,27 @@ thousand lists ends with fewer than forty objects alive.
 
 A handler handed to `serve()` is pinned, because the server holds it after the program stops.
 
+## Concurrency
+
+`--serve` runs a pool of workers, four by default, and `--workers N` sets how many. A request goes to a
+worker that is free; if every worker is busy it waits in a queue. A handler that takes 300ms therefore
+holds up its own worker and nobody else's.
+
+```
+node bin/moss.js --serve examples/concurrent.moss --workers 4
+```
+
+`examples/concurrent.moss` has a `/slow` route that sleeps 300ms and a `/fast` one that does not; with
+two workers, `/fast` answers in a few milliseconds while `/slow` is still asleep. With `--workers 1` the
+second request waits, and the tests check both cases.
+
+The model is plain and worth saying exactly: each worker is its own process-wide interpreter with its own
+heap, its own copy of the program's globals and its own module state. Workers do not share lists, maps or
+counters, and there are no locks because there is nothing to lock. A counter kept in a global counts per
+worker, not across them. If a worker dies the pool starts a new one; the request that was running on it
+fails with a 500. `sleep(milliseconds)` blocks the worker it runs on, which is what makes a slow handler
+slow.
+
 ## How it works
 
 1. `src/lexer.js` - characters to tokens, with line and column on every token, comments, escapes and
@@ -303,7 +324,9 @@ A handler handed to `serve()` is pinned, because the server holds it after the p
    limit so a runaway program stops instead of freezing the page.
 6. `src/heap.js` - the mark and sweep collector described above. The machine collects at the top of the
    instruction loop, where every live value is reachable from a root.
-7. `playground/` - the browser page. Same modules, no build step.
+7. `src/server.js` and `src/server-worker.js` - the worker pool behind `--serve`, and the worker that
+   loads the program and runs one handler call at a time.
+8. `playground/` - the browser page. Same modules, no build step.
 
 ## Read the guide
 
@@ -379,9 +402,11 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   it; modules are the real answer.
 - **No separate compilation.** Every module is re-linked and re-compiled on each run, and the linker
   works by renaming module-level names, which is honest but not what a production compiler would do.
-- **The web server is single threaded and blocking.** One request at a time, no `await`, no streaming,
-  no TLS, no cookies, no sessions, no uploads beyond a request body read into memory. It is enough to
-  serve a small site and not enough to serve a busy one.
+- **The server is a pool of separate interpreters, not shared-memory threads.** Four workers by default,
+  each with its own copy of the program and its own heap, so a global counter is not shared and there is
+  no way to pass a live list from one request to another worker. No `await` or async in the language, no
+  streaming, no TLS yet, no cookies, no sessions, no uploads beyond a request body read into memory, and
+  no outbound HTTP client at all.
 - **Recursion is limited by the host stack.** Deep recursion fails with a JavaScript stack overflow
   rather than a moss error.
 - **The collector is mark and sweep, not an allocator.** It tracks lists, maps, closures and scopes and

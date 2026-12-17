@@ -1,0 +1,20 @@
+import "../lib/web.moss" as web;
+
+fn slow(req) {
+  sleep(300);
+  return text("slow done");
+}
+
+fn fast(req) {
+  return text("fast done");
+}
+
+fn hello(req) {
+  return text("hello " + req.query.name);
+}
+
+let routes = web.router();
+web.get(routes, "/slow", slow);
+web.get(routes, "/fast", fast);
+web.get(routes, "/hello", hello);
+web.serve_routes(8145, routes);
