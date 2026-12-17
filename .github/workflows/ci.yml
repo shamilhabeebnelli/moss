@@ -20,3 +20,5 @@ jobs:
         run: node bin/moss.js examples/fizzbuzz.moss
       - name: run the result example
         run: node bin/moss.js examples/results.moss
+      - name: run the memory example
+        run: node bin/moss.js examples/memory.moss

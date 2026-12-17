@@ -293,7 +293,26 @@ print(error_of(age_of("old")));       // "old" is not a number
 print(unwrap(age_of("24")));          // 24
 ```
 
+## Memory
+
+The interpreter owns a heap for lists, maps, closures and scopes, and collects what the program drops.
+There is nothing to free by hand.
+
+```
+let i = 0;
+while (i < 10000) {
+  let junk = [i, i];
+  i = i + 1;
+}
+print(heap_stats().live);     // small, not ten thousand
+print(gc());                  // collect now, and say what is still alive
+```
+
+Collection happens by itself every 4000 allocations and `gc()` forces a pass. A closure keeps what it
+captured alive, a cycle that nothing outside points at is collected, and a handler passed to `serve()`
+is pinned so the server can call it later.
+
 ## What is not there
 
-No exceptions, no exhaustiveness checking, no async, no threads, no integer type, no garbage collector
-of its own. The README keeps the full list, including what it costs.
+No exceptions, no exhaustiveness checking, no async, no threads, no integer type, no moving collector,
+no weak references. The README keeps the full list, including what it costs.

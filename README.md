@@ -261,6 +261,29 @@ A handler receives a map with `method`, `path`, `query`, `headers` and `body`, a
 `status`, `body` and `type`. `text`, `html`, `json`, `status` and `redirect` build those maps so handlers
 stay readable.
 
+## Memory
+
+Lists, maps, closures and scopes live on a heap the interpreter keeps itself (`src/heap.js`). It is a
+mark and sweep collector: marking starts at the globals, the open scopes, every call frame and the
+operand stack, follows lists, maps, scopes and closures, and the sweep clears the storage of everything
+it cannot reach.
+
+```
+let i = 0;
+while (i < 50000) {
+  let row = {index: i, values: [i, i + 1, i + 2]};
+  i = i + 1;
+}
+print(heap_stats().live);      // a couple of thousand, not fifty thousand
+```
+
+It collects by itself once 4000 objects have been allocated since the last pass. `gc()` runs a pass now
+and returns how many objects are still alive; `heap_stats()` gives `live`, `allocated` and
+`collections`. `examples/memory.moss` prints all three, and the suite checks that a loop dropping twenty
+thousand lists ends with fewer than forty objects alive.
+
+A handler handed to `serve()` is pinned, because the server holds it after the program stops.
+
 ## How it works
 
 1. `src/lexer.js` - characters to tokens, with line and column on every token, comments, escapes and
@@ -278,7 +301,9 @@ stay readable.
    carries the line it came from.
 5. `src/vm.js` - a stack machine with call frames, lexical environments and closures. It has a step
    limit so a runaway program stops instead of freezing the page.
-6. `playground/` - the browser page. Same modules, no build step.
+6. `src/heap.js` - the mark and sweep collector described above. The machine collects at the top of the
+   instruction loop, where every live value is reachable from a root.
+7. `playground/` - the browser page. Same modules, no build step.
 
 ## Read the guide
 
@@ -359,8 +384,9 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   serve a small site and not enough to serve a busy one.
 - **Recursion is limited by the host stack.** Deep recursion fails with a JavaScript stack overflow
   rather than a moss error.
-- **No garbage collector of its own.** It relies on the host's; a long-running program that drops lists
-  relies on JavaScript to reclaim them.
+- **The collector is mark and sweep, not an allocator.** It tracks lists, maps, closures and scopes and
+  frees them deterministically, but it does not move or compact objects, and strings and bytecode are
+  left to the host. There are no weak references and no finalisers.
 - **The step limit is a blunt instrument.** A program that legitimately needs more than two million
   instructions in the playground is stopped.
 - **No optimisations.** No constant folding, no dead code elimination, no inlining.
