@@ -1,0 +1,25 @@
+import "../lib/telegram.moss" as telegram;
+
+let token = env("MOSS_BOT_TOKEN");
+if (token == nil) {
+  print("set MOSS_BOT_TOKEN to a bot token from @BotFather, then run this again");
+} else {
+  print("moss bot is listening; press ctrl-c to stop");
+  let offset = 0;
+  let failures = 0;
+  while (true) {
+    let round = telegram.poll_once(token, offset, 25);
+    if (is_err(round)) {
+      failures = failures + 1;
+      print("poll failed: " + error_of(round));
+      if (failures > 5) {
+        print("giving up after five failures in a row");
+        break;
+      }
+      sleep(3000);
+    } else {
+      failures = 0;
+      offset = unwrap(round).offset;
+    }
+  }
+}

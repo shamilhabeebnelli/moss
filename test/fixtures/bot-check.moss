@@ -1,0 +1,21 @@
+import "../../lib/telegram.moss" as telegram;
+
+let token = env("MOSS_BOT_TOKEN");
+let round = telegram.poll_once(token, 0, 0);
+if (is_err(round)) {
+  print("error " + error_of(round));
+} else {
+  let done = unwrap(round);
+  print("answered " + str(done.answered));
+  print("seen " + str(done.seen));
+  print("offset " + str(done.offset));
+}
+
+let empty = telegram.poll_once(token, 13, 0);
+if (is_ok(empty)) {
+  print("second round seen " + str(unwrap(empty).seen));
+}
+
+let bad = telegram.call(token, "badMethod", {});
+print(is_err(bad));
+print(error_of(bad));

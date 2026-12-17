@@ -1,0 +1,112 @@
+module telegram;
+
+export fn api_base() {
+  let override = env("TELEGRAM_API_BASE");
+  if (override != nil) {
+    return override;
+  }
+  return "https://api.telegram.org";
+}
+
+export fn call(token, method, payload) -> result<any> {
+  let url = api_base() + "/bot" + token + "/" + method;
+  let answer = http_post(url, json_stringify(payload), {"content-type": "application/json"});
+  if (is_err(answer)) {
+    return answer;
+  }
+  let reply = unwrap(answer);
+  let parsed = parse_json(reply.body);
+  if (is_err(parsed)) {
+    return err("telegram answered with something that is not json: " + reply.body);
+  }
+  let body = unwrap(parsed);
+  if (body.ok != true) {
+    return err("telegram said: " + str(body.description));
+  }
+  return ok(body.result);
+}
+
+export fn get_updates(token, offset, wait_seconds) -> result<any> {
+  return call(token, "getUpdates", {offset: offset, timeout: wait_seconds, allowed_updates: ["message"]});
+}
+
+export fn send_message(token, chat_id, text) -> result<any> {
+  return call(token, "sendMessage", {chat_id: chat_id, text: text});
+}
+
+export fn reply_text(update) -> any {
+  let message = update.message;
+  if (message == nil) {
+    return nil;
+  }
+  let text = message.text;
+  if (text == nil) {
+    return "I can only read text for now.";
+  }
+  let words = split(trim(text), " ");
+  let command = words[0];
+  if (command == "/start") {
+    return "Hello. I am a bot written in moss, a small language of my own. Try /help.";
+  }
+  if (command == "/help") {
+    return "/start hello, /help this, /time the clock on the server, /echo <words> repeat them back.";
+  }
+  if (command == "/time") {
+    return "the server clock says " + str(clock()) + " seconds since 1970.";
+  }
+  if (command == "/echo") {
+    let rest = "";
+    let index = 1;
+    while (index < len(words)) {
+      if (index > 1) {
+        rest = rest + " ";
+      }
+      rest = rest + words[index];
+      index = index + 1;
+    }
+    if (len(rest) == 0) {
+      return "give me something to repeat: /echo hello";
+    }
+    return rest;
+  }
+  return "I only answer /start, /help, /time and /echo.";
+}
+
+export fn answer_updates(token, updates) -> number {
+  let answered = 0;
+  for (update in updates) {
+    let message = update.message;
+    if (message == nil) {
+      continue;
+    }
+    let chat = message.chat;
+    if (chat == nil) {
+      continue;
+    }
+    let text = reply_text(update);
+    if (text == nil) {
+      continue;
+    }
+    let sent = send_message(token, chat.id, text);
+    if (is_err(sent)) {
+      print("could not answer: " + error_of(sent));
+    } else {
+      answered = answered + 1;
+    }
+  }
+  return answered;
+}
+
+export fn poll_once(token, offset, wait_seconds) -> result<map<any>> {
+  let updates = get_updates(token, offset, wait_seconds);
+  if (is_err(updates)) {
+    return updates;
+  }
+  let list = unwrap(updates);
+  let answered = answer_updates(token, list);
+  let next = offset;
+  for (update in list) {
+    next = update.update_id + 1;
+  }
+  return ok({answered: answered, offset: next, seen: len(list)});
+}
