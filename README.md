@@ -171,8 +171,8 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Seven libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
-`validate.moss`, `check.moss` (testing moss in moss) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+Eight libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
+`validate.moss`, `result.moss`, `check.moss` (testing moss in moss) and `web.moss`, the framework: `router()`, `get()`, `post()`,
 `dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
 use them.
 
@@ -192,6 +192,51 @@ instead of a crash.
 
 `use` needs a file system, so it works from the command line and not in the playground; the playground
 says so plainly instead of failing quietly.
+
+## Errors as values
+
+A failure is a value, not a jump. `ok(value)` and `err("message")` build a result; `?` hands the error
+back to the caller and stops working on the current function:
+
+```
+fn parse_age(text: string) -> result<number> {
+  if (len(text) == 0) {
+    return err("age is required");
+  }
+  return parse_number(text);           // gives back err("... is not a number")
+}
+
+fn adult_age(text: string) -> result<number> {
+  let age = parse_age(text)?;          // gives back the error instead of continuing
+  if (age < 18) {
+    return err("too young");
+  }
+  return ok(age);
+}
+
+print(is_err(adult_age("nope")));      // true
+print(error_of(adult_age("nope")));    // "nope" is not a number
+print(error_of(adult_age("12")));      // too young
+print(unwrap(adult_age("30")));        // 30
+```
+
+`ok`, `err`, `is_ok`, `is_err`, `unwrap`, `unwrap_or`, `error_of` and `parse_number` are builtins.
+`num("x")` still stops the program, because a bad conversion is a bug; `parse_number("x")` gives back
+`err("\"x\" is not a number")` instead, for text that came from a user or a file. `lib/result.moss` adds
+`map`, `map_err`, `collect` and `first_error` for working over several results at once.
+
+The checker enforces the parts that can be enforced without running the program:
+
+- `?` is refused inside a function whose return type is not a result, with the line number.
+- `?` on something that is not a result is refused.
+- `result<number>` is a type like any other: returning `ok("x")` from a function declared
+  `-> result<number>` is an error before the program runs.
+- A function that declares a return type and never returns is refused.
+
+What it cannot do: there are no exceptions, no `try`, no exhaustiveness checking (nothing forces you to
+handle both sides of a result), and `unwrap` on an error still stops the program with the message and a
+line. A result is only typed where the code annotates it, so an unannotated function that returns
+`err(...)` is `result<any>` and the checker says nothing about it.
 
 ## A web program
 
@@ -225,7 +270,8 @@ stay readable.
    `continue`.
 3. `src/checker.js` - reads the whole program before anything runs and refuses the mistakes that can be
    found without running it: a name that does not exist, a call with the wrong number of arguments, a
-   `return` outside a function. It also warns when a function never returns a value, since that silently
+   `return` outside a function, a type that does not match an annotation, `?` outside a function that
+   returns a result. It also warns when an untyped function never returns a value, since that silently
    becomes nil at the call site.
 4. `src/compiler.js` - syntax tree to bytecode. Control flow becomes jumps, `for` loops are compiled to
    a counted loop over hidden variables, `and`/`or` short circuit with jumps, and every instruction
@@ -298,7 +344,9 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   a `map<any>`, so a typed function inside a package is not checked at the call site in another module.
   Branches that assign different types to the same variable settle to `any` rather than an error.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
-- **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
+- **Error handling is values plus `?`, nothing more.** No exceptions, no `try`, no exhaustiveness
+  checking, and a runtime error still stops the program with a line number. `unwrap` on an error is a
+  controlled crash, not a recoverable one.
 - **Packages have no transitive dependencies.** `moss get` fetches what the top-level `moss.json` names
   and stops: if a package depends on another package, nothing installs it. There are no version ranges
   either, only an exact ref, and no registry beyond GitHub itself.

@@ -1,0 +1,35 @@
+module result;
+
+export fn map(result_value: result<any>, transform: fn(any) -> any) -> result<any> {
+  if (is_err(result_value)) {
+    return result_value;
+  }
+  return ok(transform(unwrap(result_value)));
+}
+
+export fn map_err(result_value: result<any>, transform: fn(string) -> string) -> result<any> {
+  if (is_ok(result_value)) {
+    return result_value;
+  }
+  return err(transform(error_of(result_value)));
+}
+
+export fn collect(values: list<result<any>>) -> result<list<any>> {
+  let out = [];
+  for (item in values) {
+    if (is_err(item)) {
+      return item;
+    }
+    push(out, unwrap(item));
+  }
+  return ok(out);
+}
+
+export fn first_error(values: list<result<any>>) -> any {
+  for (item in values) {
+    if (is_err(item)) {
+      return error_of(item);
+    }
+  }
+  return nil;
+}

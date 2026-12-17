@@ -1,0 +1,31 @@
+import "../lib/result.moss" as result;
+import "../lib/validate.moss" as validate;
+
+fn parse_age(text: string) -> result<number> {
+  let age = parse_number(text)?;
+  if (age < 0) {
+    return err("age cannot be negative");
+  }
+  return ok(age);
+}
+
+fn parse_person(name: string, age_text: string) -> result<map<any>> {
+  if (validate.is_empty(name)) {
+    return err("name is required");
+  }
+  let age = parse_age(age_text)?;
+  return ok({name: name, age: age});
+}
+
+print(parse_person("shamil", "24"));
+print(error_of(parse_person("shamil", "old")));
+print(error_of(parse_person("", "24")));
+
+let ages = [parse_age("1"), parse_age("2"), parse_age("x")];
+print(result.first_error(ages));
+print(error_of(parse_age("")));
+let all = result.collect([parse_age("1"), parse_age("2")]);
+print(unwrap(all));
+let scaled = result.map(parse_age("5"), fn(n: number) -> number { return n * 2; });
+print(unwrap(scaled));
+print(is_err(result.map(parse_age("no"), fn(n: number) -> number { return n; })));

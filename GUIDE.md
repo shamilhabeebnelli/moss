@@ -246,7 +246,54 @@ print(summary(report));       // 2 checks passed
 
 Run it with `node bin/moss.js tests.moss` and let the exit output be your test result.
 
+## Errors as values
+
+There is no `try` and no `throw`. A function that can fail says so by returning a result.
+
+```
+fn divide(top: number, bottom: number) -> result<number> {
+  if (bottom == 0) {
+    return err("cannot divide by zero");
+  }
+  return ok(top / bottom);
+}
+
+print(is_ok(divide(6, 3)));            // true
+print(unwrap(divide(6, 3)));           // 2
+print(error_of(divide(1, 0)));         // cannot divide by zero
+print(unwrap_or(divide(1, 0), 0));     // 0
+```
+
+`?` after a call means: if this is an error, return it from the function I am in right now, otherwise
+give me the value inside.
+
+```
+fn ratio(top: number, bottom: number) -> result<string> {
+  let value = divide(top, bottom)?;
+  return ok("ratio " + str(value));
+}
+```
+
+The checker refuses `?` in a function that does not return a result, refuses `?` on a non-result, and
+checks `result<T>` like any other type. `lib/result.moss` has `map`, `map_err`, `collect` and
+`first_error`.
+
+For text from outside the program, `parse_number` is the recoverable parse:
+
+```
+fn age_of(text: string) -> result<number> {
+  let age = parse_number(text)?;
+  if (age < 0) {
+    return err("age cannot be negative");
+  }
+  return ok(age);
+}
+
+print(error_of(age_of("old")));       // "old" is not a number
+print(unwrap(age_of("24")));          // 24
+```
+
 ## What is not there
 
-No exceptions, no modules beyond textual `use`, no type system, no async, no threads, no integer type, no
-garbage collector of its own. The README keeps the full list, including what it costs.
+No exceptions, no exhaustiveness checking, no async, no threads, no integer type, no garbage collector
+of its own. The README keeps the full list, including what it costs.
