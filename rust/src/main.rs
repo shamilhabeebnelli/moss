@@ -4,7 +4,11 @@ mod lexer;
 mod parser;
 mod resolver;
 mod types;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 mod vm;
+#[cfg(target_arch = "wasm32")]
+pub use wasm::*;
 
 use std::env;
 use std::fs;

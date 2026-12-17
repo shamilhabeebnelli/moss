@@ -5,6 +5,11 @@ edition = "2021"
 description = "a Rust implementation of the moss language"
 license = "GPL-3.0-or-later"
 
+[lib]
+name = "moss"
+path = "src/wasmlib.rs"
+crate-type = ["cdylib"]
+
 [[bin]]
 name = "moss-rs"
 path = "src/main.rs"
