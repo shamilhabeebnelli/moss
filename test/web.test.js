@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { loadProgram } from "../src/loader.js";
-import { compile } from "../src/compiler.js";
+import { loadModules } from "../src/modules.js";
+import { compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
 
 const runFile = (path, options = {}) => {
-  const bytecode = compile(loadProgram(path));
+  const bytecode = compileModules(loadModules(path));
   return run(bytecode, options).output;
 };
 

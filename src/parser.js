@@ -54,6 +54,30 @@ class Parser {
   }
 
   statement() {
+    if (this.check("keyword", "module")) {
+      const token = this.tokens[this.index - 1];
+      const name = this.expect("name", undefined, "expected a module name");
+      this.expect("operator", ";");
+      return { type: "Module", name: name.value, line: token.line };
+    }
+    if (this.check("keyword", "export")) {
+      const token = this.tokens[this.index - 1];
+      const declaration = this.statement();
+      if (declaration.type !== "Let" && declaration.type !== "Function") {
+        throw new ParseError("only let and fn can be exported", token);
+      }
+      return { type: "Export", declaration, line: token.line };
+    }
+    if (this.check("keyword", "import")) {
+      const token = this.tokens[this.index - 1];
+      const target = this.expect("string", undefined, "expected a module path in quotes");
+      let alias = null;
+      if (this.check("keyword", "as")) {
+        alias = this.expect("name", undefined, "expected a name after as").value;
+      }
+      this.expect("operator", ";");
+      return { type: "Import", path: target.value, alias, line: token.line };
+    }
     if (this.check("keyword", "let")) return this.letStatement();
     if (this.check("keyword", "fn")) return this.fnStatement();
     if (this.check("keyword", "if")) return this.ifStatement();

@@ -1,4 +1,6 @@
-fn contains_item(items, value) {
+module lists;
+
+export fn contains_item(items, value) {
   for (item in items) {
     if (item == value) {
       return true;
@@ -7,7 +9,7 @@ fn contains_item(items, value) {
   return false;
 }
 
-fn unique(items) {
+export fn unique(items) {
   let out = [];
   for (item in items) {
     if (not contains_item(out, item)) {
@@ -17,7 +19,7 @@ fn unique(items) {
   return out;
 }
 
-fn max_of(numbers) {
+export fn max_of(numbers) {
   if (len(numbers) == 0) {
     return nil;
   }

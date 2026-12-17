@@ -1,4 +1,4 @@
-use "../lib/web.moss";
+import "../lib/web.moss" as web;
 
 fn home(req) {
   return html("<h1>routed</h1><p>this page came from a route table written in moss.</p>");
@@ -12,9 +12,9 @@ fn api(req) {
   return json({ok: true, route: req.path});
 }
 
-let routes = router();
-get(routes, "/", home);
-get(routes, "/hello", hello);
-get(routes, "/api", api);
+let routes = web.router();
+web.get(routes, "/", home);
+web.get(routes, "/hello", hello);
+web.get(routes, "/api", api);
 
-serve_routes(8082, routes);
+web.serve_routes(8082, routes);

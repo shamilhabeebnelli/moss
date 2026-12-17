@@ -1,21 +1,23 @@
-fn router() {
+module web;
+
+export fn router() {
   return [];
 }
 
-fn route(routes, method, path, handler) {
+export fn route(routes, method, path, handler) {
   push(routes, {method: method, path: path, handler: handler});
   return routes;
 }
 
-fn get(routes, path, handler) {
+export fn get(routes, path, handler) {
   return route(routes, "GET", path, handler);
 }
 
-fn post(routes, path, handler) {
+export fn post(routes, path, handler) {
   return route(routes, "POST", path, handler);
 }
 
-fn dispatch(routes, req) {
+export fn dispatch(routes, req) {
   for (entry in routes) {
     let method_matches = entry.method == "*" or entry.method == req.method;
     if (method_matches and entry.path == req.path) {
@@ -25,7 +27,7 @@ fn dispatch(routes, req) {
   return nil;
 }
 
-fn respond(routes, req) {
+export fn respond(routes, req) {
   let reply = dispatch(routes, req);
   if (reply == nil) {
     return status(404, html("<h1>not found</h1><p>no route for " + req.path + "</p>"));
@@ -33,7 +35,7 @@ fn respond(routes, req) {
   return reply;
 }
 
-fn serve_routes(port, routes) {
+export fn serve_routes(port, routes) {
   serve(port, fn(req) {
     return respond(routes, req);
   });

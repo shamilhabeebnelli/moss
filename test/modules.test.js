@@ -1,62 +1,97 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProgram, LoadError } from "../src/loader.js";
-import { compile } from "../src/compiler.js";
+import { loadModules, checkMemberAccess, ModuleError } from "../src/modules.js";
+import { compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
 
-const workspace = () => {
+const project = (files) => {
   const directory = mkdtempSync(join(tmpdir(), "moss-modules-"));
-  mkdirSync(join(directory, "lib"));
+  for (const [path, source] of Object.entries(files)) {
+    const full = join(directory, path);
+    mkdirSync(join(full, ".."), { recursive: true });
+    writeFileSync(full, source);
+  }
   return directory;
 };
 
-const runFile = (path) => {
-  const bytecode = compile(loadProgram(path));
-  return run(bytecode).output;
+const runProject = (files, entry = "main.moss") => {
+  const directory = project(files);
+  return run(compileModules(loadModules(join(directory, entry)))).output;
 };
 
-test("use pulls a library in", () => {
-  const directory = workspace();
-  writeFileSync(join(directory, "lib", "greet.moss"), 'fn greet(name) { return "hello " + name; }');
-  writeFileSync(join(directory, "main.moss"), 'use "lib/greet.moss";\nprint(greet("moss"));');
-  assert.deepEqual(runFile(join(directory, "main.moss")), ["hello moss"]);
+test("modules keep their own private names and expose only exports", () => {
+  const output = runProject({
+    "lib/text.moss": 'module text;\nfn shout(s) { return upper(s) + "!"; }\nexport fn title(s) { return shout(s); }\nexport let version = 1;',
+    "lib/other.moss": 'module other;\nfn shout(s) { return "<<" + s + ">>"; }\nexport fn wrap(s) { return shout(s); }',
+    "main.moss": 'import "lib/text.moss" as text;\nimport "lib/other.moss";\nprint(text.title("hi"));\nprint(other.wrap("hi"));\nprint(text.version);',
+  });
+  assert.deepEqual(output, ["HI!", "<<hi>>", "1"]);
 });
 
-test("a library used twice is only included once", () => {
-  const directory = workspace();
-  writeFileSync(join(directory, "lib", "counter.moss"), "let shared = 0;\nfn bump() { shared = shared + 1; return shared; }");
-  writeFileSync(join(directory, "a.moss"), 'use "lib/counter.moss";\nbump();');
-  writeFileSync(join(directory, "main.moss"), 'use "lib/counter.moss";\nuse "a.moss";\nprint(bump());');
-  assert.deepEqual(runFile(join(directory, "main.moss")), ["2"]);
-});
-
-test("nested use resolves relative to the file that asked for it", () => {
-  const directory = workspace();
-  mkdirSync(join(directory, "lib", "inner"));
-  writeFileSync(join(directory, "lib", "inner", "maths.moss"), "fn double(n) { return n * 2; }");
-  writeFileSync(join(directory, "lib", "outer.moss"), 'use "inner/maths.moss";\nfn quad(n) { return double(double(n)); }');
-  writeFileSync(join(directory, "main.moss"), 'use "lib/outer.moss";\nprint(quad(3));');
-  assert.deepEqual(runFile(join(directory, "main.moss")), ["12"]);
-});
-
-test("a missing library fails with the line that asked for it", () => {
-  const directory = workspace();
-  writeFileSync(join(directory, "main.moss"), '\nuse "lib/nope.moss";');
-  assert.throws(() => loadProgram(join(directory, "main.moss")), (error) => {
-    assert.ok(error instanceof LoadError);
+test("reaching for a private name is refused before running", () => {
+  const directory = project({
+    "lib/text.moss": "module text;\nfn shout(s) { return s; }\nexport fn title(s) { return shout(s); }",
+    "main.moss": 'import "lib/text.moss" as text;\nprint(text.shout("x"));',
+  });
+  assert.throws(() => checkMemberAccess(loadModules(join(directory, "main.moss"))), (error) => {
+    assert.ok(error instanceof ModuleError);
+    assert.match(error.message, /text has no export called shout/);
     assert.equal(error.line, 2);
     return true;
   });
 });
 
-test("the playground says use is not available there", () => {
-  assert.throws(() => compile('use "lib/x.moss";\nprint(1);'), /playground has no files to read/);
+test("a module takes its name from the file when it does not declare one", () => {
+  const output = runProject({
+    "lib/greet.moss": 'export fn hello(n) { return "hello " + n; }',
+    "main.moss": 'import "lib/greet.moss";\nprint(greet.hello("moss"));',
+  });
+  assert.deepEqual(output, ["hello moss"]);
 });
 
-test("the shipped libraries work", () => {
-  const path = join(process.cwd(), "examples", "libraries.moss");
-  assert.deepEqual(runFile(path), ["The Quick Brown Fox", "3", "[3, 1, 2]", "9", "------------"]);
+test("importing the same module twice shares one copy", () => {
+  const output = runProject({
+    "lib/counter.moss": "export let count = 0;\nexport fn bump() { count = count + 1; return count; }",
+    "main.moss": 'import "lib/counter.moss" as a;\nimport "lib/counter.moss" as b;\nprint(a.bump());\nprint(b.bump());',
+  });
+  assert.deepEqual(output, ["1", "2"]);
+});
+
+test("circular imports are refused with the line", () => {
+  const directory = project({
+    "a.moss": 'import "b.moss";\nexport fn a() { return 1; }',
+    "b.moss": 'import "a.moss";\nexport fn b() { return 2; }',
+    "main.moss": 'import "a.moss";\nprint(1);',
+  });
+  assert.throws(() => loadModules(join(directory, "main.moss")), /circular import/);
+});
+
+test("two modules with the same name are refused", () => {
+  const directory = project({
+    "one/x.moss": "module shared;\nexport fn a() { return 1; }",
+    "two/x.moss": "module shared;\nexport fn b() { return 2; }",
+    "main.moss": 'import "one/x.moss";\nimport "two/x.moss";\nprint(1);',
+  });
+  assert.throws(() => loadModules(join(directory, "main.moss")), /both called shared/);
+});
+
+test("use still pastes a file into the module that asks for it", () => {
+  const output = runProject({
+    "lib/helpers.moss": 'fn shout(s) { return upper(s); }',
+    "main.moss": 'use "lib/helpers.moss";\nprint(shout("legacy"));',
+  });
+  assert.deepEqual(output, ["LEGACY"]);
+});
+
+test("a missing module names the file that wanted it", () => {
+  const directory = project({ "main.moss": '\nimport "lib/nope.moss";' });
+  assert.throws(() => loadModules(join(directory, "main.moss")), (error) => {
+    assert.ok(error instanceof ModuleError);
+    assert.match(error.message, /cannot read/);
+    assert.equal(error.line, 2);
+    return true;
+  });
 });

@@ -4,7 +4,9 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
 import { loadProgram, LoadError } from "../src/loader.js";
-import { compile } from "../src/compiler.js";
+import { loadModules, ModuleError } from "../src/modules.js";
+import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
+import { compile, compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
 import { callFunction } from "../src/vm.js";
 import { ParseError } from "../src/parser.js";
@@ -15,7 +17,8 @@ import { LexError } from "../src/lexer.js";
 
 const report = (error) => {
   if (error instanceof LexError || error instanceof ParseError || error instanceof CheckError
-      || error instanceof CompileError || error instanceof RuntimeError || error instanceof LoadError) {
+      || error instanceof CompileError || error instanceof RuntimeError || error instanceof LoadError
+      || error instanceof ModuleError) {
     console.error(`moss: ${error.message}`);
     return;
   }
@@ -24,7 +27,33 @@ const report = (error) => {
 
 const args = process.argv.slice(2);
 const serve = args.includes("--serve");
-const file = args.find((arg) => !arg.startsWith("--"));
+const command = ["get", "init"].includes(args[0]) ? args[0] : null;
+const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
+
+if (command === "get") {
+  try {
+    const { results } = await getDependencies(".", { log: (line) => console.log(`moss: ${line}`) });
+    for (const entry of results) console.log(`moss: ${entry.name}@${entry.ref} into ${entry.path} (${entry.files} files)`);
+    if (!results.length) console.log("moss: nothing to fetch");
+    process.exit(0);
+  } catch (error) {
+    console.error(`moss: ${error.message}`);
+    process.exit(1);
+  }
+}
+
+if (command === "init") {
+  const name = args[1] || "app";
+  try {
+    readManifest(".");
+    console.error(`moss: ${MANIFEST} already exists`);
+    process.exit(1);
+  } catch {
+    writeManifest({ name, version: "0.1.0", dependencies: {} });
+    console.log(`moss: wrote ${MANIFEST} for ${name}`);
+    process.exit(0);
+  }
+}
 
 const toValue = (value) => {
   if (value === null || value === undefined) return null;
@@ -76,8 +105,7 @@ if (file) {
   try {
     const pending = [];
     const output = [];
-    const program = loadProgram(file);
-    const bytecode = compile(program);
+    const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: serve ? 200_000_000 : 5_000_000 });
     result.warnings = bytecode.warnings || [];

@@ -65,6 +65,72 @@ Built in:
 - web: `serve`, `text`, `html`, `json`, `status`, `redirect`, `query`
 - `print`
 
+## Modules
+
+Every file can be a module. A module declares its name, exports what it wants the world to see, and
+keeps everything else private:
+
+```
+module text;
+
+fn shout(inner) {
+  return upper(inner) + "!";
+}
+
+export fn title(text) {
+  return shout(text);
+}
+
+export let version = 1;
+```
+
+```
+import "lib/text.moss" as text;
+import "lib/lists.moss";
+
+print(text.title("hello"));
+print(lists.unique([1, 1, 2]));
+```
+
+- Two modules may both have a private `shout`; the linker renames module-level names, so they cannot
+  collide.
+- Reaching for a name a module does not export is a compile error with the line it happened on:
+  `text has no export called shout at line 2`.
+- Importing the same module twice shares one copy, so its state is shared.
+- Circular imports and two modules with the same name are refused with a message that says which.
+
+`use "file.moss";` still works as textual inclusion for small helpers, but modules are the way to write a
+library.
+
+## Packages
+
+A project has a `moss.json`:
+
+```
+moss init myapp
+```
+
+```json
+{
+  "name": "myapp",
+  "version": "0.1.0",
+  "dependencies": {
+    "shamilhabeebnelli/moss-text-kit": "v1.0.0"
+  }
+}
+```
+
+`moss get` downloads each dependency from GitHub at that tag, unpacks it into `moss_modules/owner/repo/`,
+and writes `moss.lock` with the resolved ref and a sha256 of the tarball. There is no registry: a
+package is a GitHub repository with a tag.
+
+```
+import "pkg:shamilhabeebnelli/moss-text-kit/lib/slug" as slug;
+print(slug.slugify("Hello, World!"));
+```
+
+That package exists: https://github.com/shamilhabeebnelli/moss-text-kit
+
 ## Libraries
 
 `use "lib/text.moss";` pulls a file in at compile time, once, with paths relative to the file that asked
@@ -157,7 +223,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-60 tests, and they are the point:
+67 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -172,6 +238,12 @@ node bin/moss.js            # repl
   with a message a person can read.
 - **The standard library**: JSON round trips, number and string helpers, list sorting and summing, and
   each helper failing with its own message when handed the wrong type.
+- **Modules**: private names kept private, two modules with the same private name not colliding, a
+  private name reached from outside refused before running, one copy shared by two imports, circular
+  imports and duplicate module names refused, and `use` still working.
+- **Packages**: the tar reader, a download unpacked into `moss_modules/` with a lockfile and a sha256, a
+  404 reported as an error rather than an empty directory, and `pkg:` paths resolving inside
+  `moss_modules`.
 - **The framework**: the router library dispatching by method and path, and a missing route answering
   with a 404 rather than an error.
 - **The web layer**: a real HTTP test that spawns the server, fetches `/`, a query string, a JSON
@@ -198,9 +270,13 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   function is not arity checked.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
 - **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
-- **`use` is textual inclusion, not a module system.** A library is pasted in at compile time: no
-  namespaces, no private names, no separate compilation, and two libraries that both declare `helper`
-  will collide. It works, and it is not what a real module system would do.
+- **Packages have no transitive dependencies.** `moss get` fetches what the top-level `moss.json` names
+  and stops: if a package depends on another package, nothing installs it. There are no version ranges
+  either, only an exact ref, and no registry beyond GitHub itself.
+- **`use` is still textual inclusion.** It is kept for small helpers and because existing examples use
+  it; modules are the real answer.
+- **No separate compilation.** Every module is re-linked and re-compiled on each run, and the linker
+  works by renaming module-level names, which is honest but not what a production compiler would do.
 - **The web server is single threaded and blocking.** One request at a time, no `await`, no streaming,
   no TLS, no cookies, no sessions, no uploads beyond a request body read into memory. It is enough to
   serve a small site and not enough to serve a busy one.

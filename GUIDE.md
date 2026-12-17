@@ -113,10 +113,61 @@ let y = x + nil;      // moss: cannot add a number and a nil at line 2
 | web | `serve` `text` `html` `json` `status` `redirect` `query` |
 | misc | `print` `clock` |
 
-## Libraries
+## Modules
 
-A library is a moss file. `use "lib/text.moss";` pastes it in at compile time, once, with paths relative
-to the file that asked for it.
+A file can be a module. Declare its name, export what should be visible, and everything else stays
+private:
+
+```
+module text;
+
+fn shout(inner) { return upper(inner) + "!"; }
+
+export fn title(text) { return shout(text); }
+export let version = 1;
+```
+
+```
+import "lib/text.moss" as text;
+import "lib/lists.moss";
+
+print(text.title("hello"));
+print(lists.unique([1, 1, 2]));
+```
+
+Two modules can each have a private `shout` without a collision. Asking for something a module does not
+export fails before the program runs, with the line.
+
+## Packages
+
+```
+moss init myapp
+```
+
+```json
+{
+  "name": "myapp",
+  "version": "0.1.0",
+  "dependencies": { "shamilhabeebnelli/moss-text-kit": "v1.0.0" }
+}
+```
+
+```
+moss get
+```
+
+Packages come from GitHub tags, unpack into `moss_modules/owner/repo/`, and `moss.lock` records the ref
+and a sha256. Import them by package path:
+
+```
+import "pkg:shamilhabeebnelli/moss-text-kit/lib/slug" as slug;
+print(slug.slugify("Hello, World!"));
+```
+
+## Older libraries, still supported
+
+`use "lib/text.moss";` pastes a file in at compile time, once, with paths relative to the file that asked
+for it. It is kept for small helpers; modules are the way to write a library now.
 
 ```
 use "lib/text.moss";

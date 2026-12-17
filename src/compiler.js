@@ -1,5 +1,6 @@
 import { parse } from "./parser.js";
 import { check, CheckError } from "./checker.js";
+import { checkMemberAccess } from "./modules.js";
 
 export { CheckError };
 
@@ -13,6 +14,9 @@ export class CompileError extends Error {
 
 class Compiler {
   constructor() {
+    this.modulePrefix = "";
+    this.moduleNames = new Map();
+    this.warnings = [];
     this.code = [];
     this.constants = [];
     this.lines = [];
@@ -55,6 +59,13 @@ class Compiler {
     for (let count = 0; count < depth; count += 1) this.emit("EXIT_SCOPE", null, line);
   }
 
+  nameFor(name) {
+    for (let index = this.scopes.length - 1; index >= 1; index -= 1) {
+      if (this.scopes[index].names.has(name)) return name;
+    }
+    return this.moduleNames.get(name) || name;
+  }
+
   hiddenName(base) {
     this.hidden += 1;
     return `$${base}${this.hidden}`;
@@ -71,14 +82,14 @@ class Compiler {
       case "Let": {
         if (node.value) this.compileExpression(node.value);
         else this.emit("NIL", null, node.line);
-        this.emit("DEFINE", this.constant(node.name), node.line);
+        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line);
         this.declare(node.name);
         return;
       }
       case "Function": {
         const fn = this.compileFunction(node, node.name);
         this.emit("CLOSURE", this.constant(fn), node.line);
-        this.emit("DEFINE", this.constant(node.name), node.line);
+        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line);
         this.declare(node.name);
         return;
       }
@@ -253,11 +264,11 @@ class Compiler {
         else this.emit("CONST", this.constant(node.value), node.line);
         return;
       case "Name":
-        this.emit("GET", this.constant(node.name), node.line);
+        this.emit("GET", this.constant(this.nameFor(node.name)), node.line);
         return;
       case "Assign":
         this.compileExpression(node.value);
-        this.emit("SET", this.constant(node.name), node.line);
+        this.emit("SET", this.constant(this.nameFor(node.name)), node.line);
         return;
       case "Binary": {
         if (["and", "&&", "or", "||"].includes(node.operator)) {
@@ -334,6 +345,35 @@ class Compiler {
         throw new CompileError(`cannot compile expression ${node.type}`, node.line || 0);
     }
   }
+}
+
+export function compileModules(graph) {
+  checkMemberAccess(graph);
+  const compiler = new Compiler();
+  compiler.loops = [];
+  const warnings = [];
+  for (const module of graph.order) {
+    compiler.modulePrefix = module.name;
+    compiler.moduleNames = new Map();
+    for (const statement of module.body) {
+      if (statement.type === "Let" || statement.type === "Function") {
+        compiler.moduleNames.set(statement.name, `${module.name}$${statement.name}`);
+      }
+    }
+    for (const imported of module.imports) {
+      const names = [...imported.module.exports.keys()];
+      for (const name of names) {
+        compiler.emit("CONST", compiler.constant(name), 0);
+        compiler.emit("GET", compiler.constant(`${imported.module.name}$${name}`), 0);
+      }
+      compiler.emit("BUILD_MAP", names.length, 0);
+      compiler.emit("DEFINE", compiler.constant(imported.alias), 0);
+    }
+    for (const statement of module.body) compiler.compileStatement(statement);
+  }
+  compiler.emit("HALT", null, 0);
+  const bytecode = { code: compiler.code, constants: compiler.constants, lines: compiler.lines };
+  return { ...bytecode, warnings };
 }
 
 export function compile(input) {

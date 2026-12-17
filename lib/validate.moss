@@ -1,8 +1,10 @@
-fn is_empty(text) {
+module validate;
+
+export fn is_empty(text) {
   return len(trim(text)) == 0;
 }
 
-fn is_number_text(text) {
+export fn is_number_text(text) {
   let clean = trim(text);
   if (len(clean) == 0) {
     return false;
@@ -23,7 +25,7 @@ fn is_number_text(text) {
   return digits > 0;
 }
 
-fn looks_like_email(text) {
+export fn looks_like_email(text) {
   let parts = split(text, "@");
   if (len(parts) != 2) {
     return false;
@@ -41,7 +43,7 @@ fn looks_like_email(text) {
   return len(domain) > 3;
 }
 
-fn required(value, label) {
+export fn required(value, label) {
   if (value == nil) {
     return label + " is required";
   }
@@ -51,7 +53,7 @@ fn required(value, label) {
   return nil;
 }
 
-fn problems(pairs) {
+export fn problems(pairs) {
   let out = [];
   for (pair in pairs) {
     if (pair[1] != nil) {

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { loadProgram } from "../src/loader.js";
-import { compile } from "../src/compiler.js";
+import { loadModules } from "../src/modules.js";
+import { compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
 
-const runFile = (path) => run(compile(loadProgram(path))).output;
+const runFile = (path) => run(compileModules(loadModules(path))).output;
 
 test("numbers library formats and clamps", () => {
   const path = join(process.cwd(), "test", "fixtures", "numbers_check.moss");

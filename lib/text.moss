@@ -1,4 +1,6 @@
-fn repeat(text, times) {
+module text;
+
+export fn repeat(text, times) {
   let out = "";
   for (i in 0..times) {
     out = out + text;
@@ -6,7 +8,7 @@ fn repeat(text, times) {
   return out;
 }
 
-fn titlecase(text) {
+export fn titlecase(text) {
   let words = split(text, " ");
   let out = [];
   for (word in words) {
@@ -19,7 +21,7 @@ fn titlecase(text) {
   return join(out, " ");
 }
 
-fn count_words(text) {
+export fn count_words(text) {
   let words = split(trim(text), " ");
   let total = 0;
   for (word in words) {

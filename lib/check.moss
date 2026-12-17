@@ -1,8 +1,10 @@
-fn new_report() {
+module check;
+
+export fn new_report() {
   return {passed: 0, failures: []};
 }
 
-fn assert_equal(report, label, got, want) {
+export fn assert_equal(report, label, got, want) {
   if (got == want) {
     report.passed = report.passed + 1;
     return report;
@@ -11,11 +13,11 @@ fn assert_equal(report, label, got, want) {
   return report;
 }
 
-fn assert_true(report, label, value) {
+export fn assert_true(report, label, value) {
   return assert_equal(report, label, value, true);
 }
 
-fn summary(report) {
+export fn summary(report) {
   if (len(report.failures) == 0) {
     return str(report.passed) + " checks passed";
   }
