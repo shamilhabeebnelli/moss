@@ -180,10 +180,10 @@ impl Machine {
         self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
         for statement in &program {
             match statement {
-                Stmt::ExportFunction { name, params, body } => {
+                Stmt::ExportFunction { name, params, body, .. } => {
                     let function = Function {
                         name: name.clone(),
-                        params: params.clone(),
+                        params: params.iter().map(|(param, _)| param.clone()).collect(),
                         body: body.clone(),
                         closure: scope.clone(),
                     };
@@ -217,7 +217,7 @@ impl Machine {
 
     fn execute(&mut self, statement: &Stmt, scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
         match statement {
-            Stmt::Let { name, value } => {
+            Stmt::Let { name, value, .. } => {
                 let value = match value {
                     Some(expression) => self.evaluate(expression, scope.clone())?,
                     None => Value::Nil,
@@ -225,10 +225,10 @@ impl Machine {
                 Env::define(&scope, name, value);
                 Ok(Flow::Normal)
             }
-            Stmt::Function { name, params, body } => {
+            Stmt::Function { name, params, body, .. } => {
                 let function = Function {
                     name: name.clone(),
-                    params: params.clone(),
+                    params: params.iter().map(|(param, _)| param.clone()).collect(),
                     body: body.clone(),
                     closure: scope.clone(),
                 };
@@ -296,10 +296,10 @@ impl Machine {
                 self.run_in(statements, inner)
             }
             Stmt::Module { .. } => Ok(Flow::Normal),
-            Stmt::ExportFunction { name, params, body } => {
+            Stmt::ExportFunction { name, params, body, .. } => {
                 let function = Function {
                     name: name.clone(),
-                    params: params.clone(),
+                    params: params.iter().map(|(param, _)| param.clone()).collect(),
                     body: body.clone(),
                     closure: scope.clone(),
                 };
@@ -376,10 +376,10 @@ impl Machine {
                     _ => Err("? needs a result value".to_string()),
                 }
             }
-            Expr::Lambda { params, body } => {
+            Expr::Lambda { params, body, .. } => {
                 let function = Function {
                     name: "<lambda>".to_string(),
-                    params: params.clone(),
+                    params: params.iter().map(|(param, _)| param.clone()).collect(),
                     body: body.clone(),
                     closure: scope,
                 };

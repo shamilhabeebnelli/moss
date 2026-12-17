@@ -340,9 +340,10 @@ There are two implementations of the language in this repository. `src/` is the 
 JavaScript, and it is the one with modules, the checker, results, the collector, the worker pool and the
 HTTP client. `rust/` is a Rust engine with its own lexer, parser and interpreter; `cargo build --release
 --manifest-path rust/Cargo.toml` builds it, and `node --test test/rust.test.js` runs the same programs
-through both and refuses to pass unless they print the same thing. The Rust engine has modules and
-imports now; it does not yet have the type checker, result values, the collector, the worker pool, HTTP or
-the Telegram client, and the parity test names what it skips.
+through both and refuses to pass unless they print the same thing. The Rust engine has modules, imports,
+result values, `?` and a type checker now; it does not yet have the collector, the worker pool, HTTP or the
+Telegram client, and the parity test names what it skips. The Rust checker refuses the same programs the
+reference checker refuses, with the same reasons, though not yet with the line number.
 
 ## Speed, measured
 

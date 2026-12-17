@@ -1,0 +1,2 @@
+let xs: list<number> = [1, "two"];
+print(xs);

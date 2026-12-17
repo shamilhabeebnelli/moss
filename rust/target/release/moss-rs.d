@@ -1,1 +1,1 @@
-/tmp/moss/rust/target/release/moss-rs: /tmp/moss/rust/src/ast.rs /tmp/moss/rust/src/lexer.rs /tmp/moss/rust/src/main.rs /tmp/moss/rust/src/parser.rs /tmp/moss/rust/src/vm.rs
+/tmp/moss/rust/target/release/moss-rs: /tmp/moss/rust/src/ast.rs /tmp/moss/rust/src/checker.rs /tmp/moss/rust/src/lexer.rs /tmp/moss/rust/src/main.rs /tmp/moss/rust/src/parser.rs /tmp/moss/rust/src/types.rs /tmp/moss/rust/src/vm.rs

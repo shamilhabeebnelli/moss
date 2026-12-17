@@ -1,3 +1,5 @@
+use crate::types::Type;
+
 #[derive(Debug, Clone)]
 pub enum Expr {
     Number(f64),
@@ -17,13 +19,13 @@ pub enum Expr {
     Assign { name: String, value: Box<Expr> },
     Range { from: Box<Expr>, to: Box<Expr> },
     Try(Box<Expr>),
-    Lambda { params: Vec<String>, body: Vec<Stmt> },
+    Lambda { params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
 }
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Let { name: String, value: Option<Expr> },
-    Function { name: String, params: Vec<String>, body: Vec<Stmt> },
+    Let { name: String, hint: Option<Type>, value: Option<Expr> },
+    Function { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
     Print(Expr),
     Expression(Expr),
     If { condition: Expr, then_body: Vec<Stmt>, else_body: Vec<Stmt> },
@@ -36,5 +38,5 @@ pub enum Stmt {
     Import { path: String, alias: String },
     Use { path: String },
     Module { name: String },
-    ExportFunction { name: String, params: Vec<String>, body: Vec<Stmt> },
+    ExportFunction { name: String, params: Vec<(String, Option<Type>)>, returns: Option<Type>, body: Vec<Stmt> },
 }

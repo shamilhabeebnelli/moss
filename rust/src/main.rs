@@ -1,6 +1,8 @@
 mod ast;
+mod checker;
 mod lexer;
 mod parser;
+mod types;
 mod vm;
 
 use std::env;
@@ -39,6 +41,11 @@ fn main() -> ExitCode {
         .parent()
         .map(|parent| parent.to_path_buf())
         .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let mut checker = checker::Checker::new();
+    if let Err(error) = checker.check(&program) {
+        eprintln!("moss-rs: {error}");
+        return ExitCode::FAILURE;
+    }
     let mut machine = vm::Machine::new(base);
     match machine.run(&program) {
         Ok(()) => {

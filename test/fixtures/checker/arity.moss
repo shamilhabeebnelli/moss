@@ -1,0 +1,4 @@
+fn f() -> number {
+  return 1;
+}
+print(f(1));

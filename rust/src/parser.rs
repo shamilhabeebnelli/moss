@@ -1,5 +1,6 @@
 use crate::ast::{Expr, Stmt};
 use crate::lexer::{Token, TokenAt};
+use crate::types::Type;
 
 pub struct Parser {
     tokens: Vec<TokenAt>,
@@ -46,50 +47,46 @@ impl Parser {
         Err(format!("expected {text} at line {}", self.line()))
     }
 
-    fn skip_type(&mut self) -> PResult<()> {
+    fn parse_type(&mut self) -> PResult<Type> {
         if self.check_keyword("fn") {
             self.advance();
-            return self.skip_type();
-        }
-        if self.check_operator("(") {
-            self.advance();
+            self.expect_operator("(")?;
+            let mut params = Vec::new();
             while !self.check_operator(")") {
-                self.skip_type()?;
+                params.push(self.parse_type()?);
                 if self.check_operator(",") {
                     self.advance();
                 }
             }
             self.expect_operator(")")?;
-            if self.check_operator("->") {
-                self.advance();
-                self.skip_type()?;
-            }
-            return Ok(());
+            self.expect_operator("->")?;
+            let returns = self.parse_type()?;
+            return Ok(Type::Function(params, Box::new(returns)));
         }
-        match self.peek().clone() {
-            Token::Name(_) => {
-                self.advance();
-                if self.check_operator("<") {
-                    let mut depth = 0;
-                    while !matches!(self.peek(), Token::End) {
-                        if self.check_operator("<") {
-                            depth += 1;
-                        }
-                        if self.check_operator(">") {
-                            depth -= 1;
-                            self.advance();
-                            if depth == 0 {
-                                return Ok(());
-                            }
-                            continue;
-                        }
-                        self.advance();
-                    }
-                }
-                Ok(())
-            }
-            other => Err(format!("expected a type and found {other:?} at line {}", self.line())),
+        let name = self.take_name()?;
+        let base = match name.as_str() {
+            "any" => Type::Any,
+            "number" => Type::Number,
+            "string" => Type::Text,
+            "boolean" => Type::Boolean,
+            "nil" => Type::Nil,
+            "list" => Type::List(Box::new(Type::Any)),
+            "map" => Type::Map(Box::new(Type::Any)),
+            "result" => Type::Result(Box::new(Type::Any)),
+            other => return Err(format!("{other} is not a type at line {}", self.line())),
+        };
+        if self.check_operator("<") {
+            self.advance();
+            let inner = self.parse_type()?;
+            self.expect_operator(">")?;
+            return Ok(match base {
+                Type::List(_) => Type::List(Box::new(inner)),
+                Type::Map(_) => Type::Map(Box::new(inner)),
+                Type::Result(_) => Type::Result(Box::new(inner)),
+                other => other,
+            });
         }
+        Ok(base)
     }
 
     fn take_name(&mut self) -> PResult<String> {
@@ -127,9 +124,10 @@ impl Parser {
         if self.check_keyword("let") {
             self.advance();
             let name = self.take_name()?;
+            let mut hint = None;
             if self.check_operator(":") {
                 self.advance();
-                self.skip_type()?;
+                hint = Some(self.parse_type()?);
             }
             let mut value = None;
             if self.check_operator("=") {
@@ -137,7 +135,7 @@ impl Parser {
                 value = Some(self.expression()?);
             }
             self.expect_operator(";")?;
-            return Ok(Stmt::Let { name, value });
+            return Ok(Stmt::Let { name, hint, value });
         }
         let mut exported = false;
         if self.check_keyword("export") {
@@ -150,25 +148,28 @@ impl Parser {
             self.expect_operator("(")?;
             let mut params = Vec::new();
             while !self.check_operator(")") {
-                params.push(self.take_name()?);
+                let param = self.take_name()?;
+                let mut hint = None;
                 if self.check_operator(":") {
                     self.advance();
-                    self.skip_type()?;
+                    hint = Some(self.parse_type()?);
                 }
+                params.push((param, hint));
                 if self.check_operator(",") {
                     self.advance();
                 }
             }
             self.expect_operator(")")?;
+            let mut returns = None;
             if self.check_operator("->") {
                 self.advance();
-                self.skip_type()?;
+                returns = Some(self.parse_type()?);
             }
             let body = self.block()?;
             if exported {
-                return Ok(Stmt::ExportFunction { name, params, body });
+                return Ok(Stmt::ExportFunction { name, params, returns, body });
             }
-            return Ok(Stmt::Function { name, params, body });
+            return Ok(Stmt::Function { name, params, returns, body });
         }
         if exported {
             return Err(format!("export must come before fn at line {}", self.line()));
@@ -444,22 +445,25 @@ impl Parser {
                 self.expect_operator("(")?;
                 let mut params = Vec::new();
                 while !self.check_operator(")") {
-                    params.push(self.take_name()?);
+                    let param = self.take_name()?;
+                    let mut hint = None;
                     if self.check_operator(":") {
                         self.advance();
-                        self.skip_type()?;
+                        hint = Some(self.parse_type()?);
                     }
+                    params.push((param, hint));
                     if self.check_operator(",") {
                         self.advance();
                     }
                 }
                 self.expect_operator(")")?;
+                let mut returns = None;
                 if self.check_operator("->") {
                     self.advance();
-                    self.skip_type()?;
+                    returns = Some(self.parse_type()?);
                 }
                 let body = self.block()?;
-                Ok(Expr::Lambda { params, body })
+                Ok(Expr::Lambda { params, returns, body })
             }
             Token::Operator(op) if op == "(" => {
                 self.advance();
