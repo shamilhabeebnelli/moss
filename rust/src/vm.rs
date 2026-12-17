@@ -1,4 +1,5 @@
 use crate::ast::{Expr, Located, Stmt};
+use crate::resolver::{Resolver, Slot};
 use crate::lexer;
 use crate::parser::Parser;
 use std::cell::RefCell;
@@ -58,9 +59,10 @@ impl MapValue {
 
 pub struct Function {
     pub name: String,
-    pub params: Vec<String>,
+    pub params: Vec<(String, usize)>,
     pub body: Vec<Located>,
     pub closure: Rc<RefCell<Env>>,
+    pub table: Rc<Vec<Option<Slot>>>,
 }
 
 impl fmt::Display for Value {
@@ -97,53 +99,52 @@ impl fmt::Display for Value {
 
 pub struct Env {
     parent: Option<Rc<RefCell<Env>>>,
-    vars: HashMap<String, Value>,
+    vars: Vec<Option<Value>>,
 }
 
 impl Env {
     pub fn new(parent: Option<Rc<RefCell<Env>>>) -> Rc<RefCell<Env>> {
-        Rc::new(RefCell::new(Env { parent, vars: HashMap::new() }))
+        Rc::new(RefCell::new(Env { parent, vars: Vec::new() }))
     }
 
-    fn define(scope: &Rc<RefCell<Env>>, name: &str, value: Value) {
-        scope.borrow_mut().vars.insert(name.to_string(), value);
+    fn define(scope: &Rc<RefCell<Env>>, index: usize, value: Value) {
+        let mut scope = scope.borrow_mut();
+        if index >= scope.vars.len() {
+            scope.vars.resize(index + 1, None);
+        }
+        scope.vars[index] = Some(value);
     }
 
-    fn get(scope: &Rc<RefCell<Env>>, name: &str) -> Option<Value> {
+    fn read(scope: &Rc<RefCell<Env>>, depth: usize, index: usize) -> Option<Value> {
         let mut current = scope.clone();
-        loop {
-            let borrow = current.borrow();
-            if let Some(found) = borrow.vars.get(name) {
-                return Some(found.clone());
-            }
-            let parent = borrow.parent.clone();
-            drop(borrow);
-            match parent {
-                Some(next) => {
-                    let next_scope = next;
-                    current = next_scope;
-                }
+        for _ in 0..depth {
+            let next = current.borrow().parent.clone();
+            match next {
+                Some(parent) => current = parent,
                 None => return None,
             }
         }
+        let borrow = current.borrow();
+        borrow.vars.get(index).and_then(|slot| slot.clone())
     }
 
-    fn set(scope: &Rc<RefCell<Env>>, name: &str, value: Value) -> bool {
+    fn write(scope: &Rc<RefCell<Env>>, depth: usize, index: usize, value: Value) -> bool {
         let mut current = scope.clone();
-        loop {
-            let mut borrow = current.borrow_mut();
-            if let Some(slot) = borrow.vars.get_mut(name) {
-                *slot = value;
-                return true;
-            }
-            let parent = borrow.parent.clone();
-            drop(borrow);
-            match parent {
-                Some(next) => current = next,
+        for _ in 0..depth {
+            let next = current.borrow().parent.clone();
+            match next {
+                Some(parent) => current = parent,
                 None => return false,
             }
         }
+        let mut borrow = current.borrow_mut();
+        if index >= borrow.vars.len() {
+            borrow.vars.resize(index + 1, None);
+        }
+        borrow.vars[index] = Some(value);
+        true
     }
+
 }
 
 enum Flow {
@@ -161,11 +162,23 @@ pub struct Machine {
     globals: Rc<RefCell<Env>>,
     base: PathBuf,
     modules: HashMap<PathBuf, Value>,
+    table: Rc<Vec<Option<Slot>>>,
 }
 
 impl Machine {
     pub fn new(base: PathBuf) -> Self {
-        Machine { output: Vec::new(), propagated: None, globals: Env::new(None), base, modules: HashMap::new() }
+        Machine {
+            output: Vec::new(),
+            propagated: None,
+            globals: Env::new(None),
+            base,
+            modules: HashMap::new(),
+            table: Rc::new(Vec::new()),
+        }
+    }
+
+    fn slot_of(&self, id: usize) -> Option<Slot> {
+        self.table.get(id).copied().flatten()
     }
 
     fn resolve(&self, path: &str) -> PathBuf {
@@ -187,20 +200,27 @@ impl Machine {
         let tokens = lexer::tokenize(&source)?;
         let mut parser = Parser::new(tokens);
         let program = parser.program()?;
+        let mut resolver = Resolver::new(parser.ids_used());
+        resolver.program(&program);
+        let outer = self.table.clone();
+        self.table = Rc::new(resolver.table);
         let scope = Env::new(None);
         let exports = Rc::new(RefCell::new(MapValue::new()));
         self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
         for statement in &program {
             match &statement.kind {
-                Stmt::ExportFunction { name, params, body, .. } => {
+                Stmt::ExportFunction { name, id, params, body, .. } => {
                     let function = Function {
                         name: name.clone(),
-                        params: params.iter().map(|(param, _)| param.clone()).collect(),
+                        params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
                         body: body.clone(),
                         closure: scope.clone(),
+                        table: self.table.clone(),
                     };
                     let value = Value::Function(Rc::new(function));
-                    Env::define(&scope, name, value.clone());
+                    if let Some(slot) = self.slot_of(*id) {
+                        Env::define(&scope, slot.index, value.clone());
+                    }
                     exports.borrow_mut().set(name.clone(), value);
                 }
                 _ => {
@@ -208,12 +228,16 @@ impl Machine {
                 }
             }
         }
+        self.table = outer;
         let module = Value::Map(exports);
         self.modules.insert(resolved, module.clone());
         Ok(module)
     }
 
-    pub fn run(&mut self, program: &[Located]) -> Result<(), String> {
+    pub fn run(&mut self, program: &[Located], ids: usize) -> Result<(), String> {
+        let mut resolver = Resolver::new(ids);
+        resolver.program(program);
+        self.table = Rc::new(resolver.table);
         let globals = self.globals.clone();
         self.execute_block(program, globals)
     }
@@ -229,22 +253,25 @@ impl Machine {
 
     fn execute(&mut self, statement: &Stmt, scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
         match statement {
-            Stmt::Let { name, value, .. } => {
+            Stmt::Let { name, id, value, .. } => {
                 let value = match value {
                     Some(expression) => self.evaluate(expression, scope.clone())?,
                     None => Value::Nil,
                 };
-                Env::define(&scope, name, value);
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
+                Env::define(&scope, index, value);
                 Ok(Flow::Normal)
             }
-            Stmt::Function { name, params, body, .. } => {
+            Stmt::Function { name, id, params, body, .. } => {
                 let function = Function {
                     name: name.clone(),
-                    params: params.iter().map(|(param, _)| param.clone()).collect(),
+                    params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
                     body: body.clone(),
                     closure: scope.clone(),
+                    table: self.table.clone(),
                 };
-                Env::define(&scope, name, Value::Function(Rc::new(function)));
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
+                Env::define(&scope, index, Value::Function(Rc::new(function)));
                 Ok(Flow::Normal)
             }
             Stmt::Print(expression) => {
@@ -258,10 +285,11 @@ impl Machine {
             }
             Stmt::If { condition, then_body, else_body } => {
                 let value = self.evaluate(condition, scope.clone())?;
+                let inner = Env::new(Some(scope));
                 if truthy(&value) {
-                    self.run_in(then_body, scope)
+                    self.run_in(then_body, inner)
                 } else {
-                    self.run_in(else_body, scope)
+                    self.run_in(else_body, inner)
                 }
             }
             Stmt::While { condition, body } => {
@@ -270,23 +298,26 @@ impl Machine {
                     if !truthy(&value) {
                         return Ok(Flow::Normal);
                     }
-                    match self.run_in(body, scope.clone())? {
+                    let inner = Env::new(Some(scope.clone()));
+                    match self.run_in(body, inner)? {
                         Flow::Break => return Ok(Flow::Normal),
                         Flow::Return(value) => return Ok(Flow::Return(value)),
                         _ => {}
                     }
                 }
             }
-            Stmt::For { name, iterable, body } => {
+            Stmt::For { name, id, iterable, body } => {
                 let value = self.evaluate(iterable, scope.clone())?;
                 let items: Vec<Value> = match value {
                     Value::List(items) => items.borrow().clone(),
                     Value::Text(text) => text.chars().map(|character| Value::Text(character.to_string())).collect(),
                     other => return Err(format!("cannot loop over a {other}")),
                 };
+                let inner = Env::new(Some(scope.clone()));
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
                 for item in items {
-                    Env::define(&scope, name, item);
-                    match self.run_in(body, scope.clone())? {
+                    Env::define(&inner, index, item);
+                    match self.run_in(body, inner.clone())? {
                         Flow::Break => return Ok(Flow::Normal),
                         Flow::Return(value) => return Ok(Flow::Return(value)),
                         _ => {}
@@ -308,19 +339,22 @@ impl Machine {
                 self.run_in(statements, inner)
             }
             Stmt::Module { .. } => Ok(Flow::Normal),
-            Stmt::ExportFunction { name, params, body, .. } => {
+            Stmt::ExportFunction { name, id, params, body, .. } => {
                 let function = Function {
                     name: name.clone(),
-                    params: params.iter().map(|(param, _)| param.clone()).collect(),
+                    params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
                     body: body.clone(),
                     closure: scope.clone(),
+                    table: self.table.clone(),
                 };
-                Env::define(&scope, name, Value::Function(Rc::new(function)));
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
+                Env::define(&scope, index, Value::Function(Rc::new(function)));
                 Ok(Flow::Normal)
             }
-            Stmt::Import { path, alias } => {
+            Stmt::Import { path, alias, id } => {
                 let module = self.load_module(path)?;
-                Env::define(&scope, alias, module);
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {alias}"))?;
+                Env::define(&scope, index, module);
                 Ok(Flow::Normal)
             }
             Stmt::Use { path } => {
@@ -351,11 +385,17 @@ impl Machine {
             Expr::Text(text) => Ok(Value::Text(text.clone())),
             Expr::Bool(value) => Ok(Value::Bool(*value)),
             Expr::Nil => Ok(Value::Nil),
-            Expr::Name(name) => match Env::get(&scope, name) {
-                Some(value) => Ok(value),
-                None if is_builtin(name) => Ok(Value::Builtin(builtin_name(name))),
-                None => Err(format!("undefined name {name}")),
-            },
+            Expr::Name { name, id } => {
+                if let Some(slot) = self.slot_of(*id) {
+                    if let Some(value) = Env::read(&scope, slot.depth, slot.index) {
+                        return Ok(value);
+                    }
+                }
+                if is_builtin(name) {
+                    return Ok(Value::Builtin(builtin_name(name)));
+                }
+                Err(format!("undefined name {name}"))
+            }
             Expr::List(items) => {
                 let mut values = Vec::new();
                 for item in items {
@@ -391,9 +431,10 @@ impl Machine {
             Expr::Lambda { params, body, .. } => {
                 let function = Function {
                     name: "<lambda>".to_string(),
-                    params: params.iter().map(|(param, _)| param.clone()).collect(),
+                    params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
                     body: body.clone(),
                     closure: scope,
+                    table: self.table.clone(),
                 };
                 Ok(Value::Function(Rc::new(function)))
             }
@@ -498,12 +539,11 @@ impl Machine {
                     other => Err(format!("cannot set .{name} on a {other}")),
                 }
             }
-            Expr::Assign { name, value } => {
+            Expr::Assign { name, id, value } => {
                 let value = self.evaluate(value, scope.clone())?;
-                if Env::set(&scope, name, value.clone()) {
-                    Ok(value)
-                } else {
-                    Err(format!("cannot assign to undefined name {name}"))
+                match self.slot_of(*id) {
+                    Some(slot) if Env::write(&scope, slot.depth, slot.index, value.clone()) => Ok(value),
+                    _ => Err(format!("cannot assign to undefined name {name}")),
                 }
             }
         }
@@ -517,15 +557,20 @@ impl Machine {
                     return Err(format!("{} takes {} argument(s) and got {}", function.name, function.params.len(), args.len()));
                 }
                 let scope = Env::new(Some(function.closure.clone()));
-                for (index, param) in function.params.iter().enumerate() {
-                    Env::define(&scope, param, args[index].clone());
+                let outer = self.table.clone();
+                self.table = function.table.clone();
+                for (index, (_, param_id)) in function.params.iter().enumerate() {
+                    let slot = self.slot_of(*param_id).map(|slot| slot.index).unwrap_or(index);
+                    Env::define(&scope, slot, args[index].clone());
                 }
-                match self.run_in(&function.body, scope) {
+                let answer = match self.run_in(&function.body, scope) {
                     Ok(Flow::Return(value)) => Ok(value),
                     Ok(_) => Ok(Value::Nil),
                     Err(error) if error == PROPAGATE => Ok(self.propagated.take().unwrap_or(Value::Nil)),
                     Err(error) => Err(error),
-                }
+                };
+                self.table = outer;
+                answer
             }
             other => Err(format!("cannot call a {other}")),
         }

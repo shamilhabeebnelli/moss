@@ -73,7 +73,7 @@ impl Checker {
 
     fn kind(&mut self, statement: &Stmt) -> CResult<()> {
         match statement {
-            Stmt::Let { name, hint, value } => {
+            Stmt::Let { name, hint, value, .. } => {
                 if let (Some(Type::List(inner)), Some(Expr::List(items))) = (hint, value) {
                     for (index, item) in items.iter().enumerate() {
                         let kind = self.expression(item)?;
@@ -94,7 +94,7 @@ impl Checker {
                 }
                 Ok(())
             }
-            Stmt::Function { name, params, returns, body } | Stmt::ExportFunction { name, params, returns, body } => {
+            Stmt::Function { name, params, returns, body, .. } | Stmt::ExportFunction { name, params, returns, body, .. } => {
                 self.declare(name, function_type(params, returns));
                 self.function(params, returns, body, name)
             }
@@ -111,7 +111,7 @@ impl Checker {
                 self.expression(condition)?;
                 self.block(body, true)
             }
-            Stmt::For { name, iterable, body } => {
+            Stmt::For { name, iterable, body, .. } => {
                 let kind = self.expression(iterable)?;
                 let item = match kind {
                     Type::List(inner) => (*inner).clone(),
@@ -150,9 +150,9 @@ impl Checker {
         }
     }
 
-    fn function(&mut self, params: &[(String, Option<Type>)], returns: &Option<Type>, body: &[Located], _name: &str) -> CResult<()> {
+    fn function(&mut self, params: &[(String, Option<Type>, usize)], returns: &Option<Type>, body: &[Located], _name: &str) -> CResult<()> {
         self.push();
-        for (param, hint) in params {
+        for (param, hint, _) in params {
             self.declare(param, hint.clone().unwrap_or(Type::Any));
         }
         self.returns.push(returns.clone());
@@ -175,7 +175,7 @@ impl Checker {
             Expr::Text(_) => Ok(Type::Text),
             Expr::Bool(_) => Ok(Type::Boolean),
             Expr::Nil => Ok(Type::Nil),
-            Expr::Name(name) => match self.lookup(name) {
+            Expr::Name { name, .. } => match self.lookup(name) {
                 Some(kind) => Ok(kind),
                 None => Err(format!("undefined name {name}")),
             },
@@ -268,7 +268,7 @@ impl Checker {
                 }
                 Ok(value)
             }
-            Expr::Assign { name, value } => {
+            Expr::Assign { name, value, .. } => {
                 let value = self.expression(value)?;
                 let target = self.lookup(name).ok_or_else(|| format!("cannot assign to undefined name {name}"))?;
                 self.expect(&target, &value, name)?;
@@ -284,7 +284,7 @@ impl Checker {
                     Type::Function(params, returns) => {
                         if params.len() != given.len() {
                             let name = match &**callee {
-                                Expr::Name(name) => name.clone(),
+                                Expr::Name { name, .. } => name.clone(),
                                 _ => "this function".to_string(),
                             };
                             return Err(format!("{name} takes {} argument(s) and is given {}", params.len(), given.len()));
@@ -334,9 +334,9 @@ impl Checker {
     }
 }
 
-fn function_type(params: &[(String, Option<Type>)], returns: &Option<Type>) -> Type {
+fn function_type(params: &[(String, Option<Type>, usize)], returns: &Option<Type>) -> Type {
     Type::Function(
-        params.iter().map(|(_, hint)| hint.clone().unwrap_or(Type::Any)).collect(),
+        params.iter().map(|(_, hint, _)| hint.clone().unwrap_or(Type::Any)).collect(),
         Box::new(returns.clone().unwrap_or(Type::Any)),
     )
 }

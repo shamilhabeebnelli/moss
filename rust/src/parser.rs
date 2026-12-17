@@ -6,13 +6,14 @@ pub struct Parser {
     tokens: Vec<TokenAt>,
     at: usize,
     pub line: usize,
+    next_id: usize,
 }
 
 type PResult<T> = Result<T, String>;
 
 impl Parser {
     pub fn new(tokens: Vec<TokenAt>) -> Self {
-        Parser { tokens, at: 0, line: 1 }
+        Parser { tokens, at: 0, line: 1, next_id: 0 }
     }
 
     fn peek(&self) -> &Token {
@@ -89,6 +90,16 @@ impl Parser {
         Ok(base)
     }
 
+    fn fresh_id(&mut self) -> usize {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    pub fn ids_used(&self) -> usize {
+        self.next_id
+    }
+
     fn take_name(&mut self) -> PResult<String> {
         match self.peek().clone() {
             Token::Name(name) => {
@@ -128,6 +139,7 @@ impl Parser {
         if self.check_keyword("let") {
             self.advance();
             let name = self.take_name()?;
+            let id = self.fresh_id();
             let mut hint = None;
             if self.check_operator(":") {
                 self.advance();
@@ -139,7 +151,7 @@ impl Parser {
                 value = Some(self.expression()?);
             }
             self.expect_operator(";")?;
-            return Ok(Stmt::Let { name, hint, value });
+            return Ok(Stmt::Let { name, id, hint, value });
         }
         let mut exported = false;
         if self.check_keyword("export") {
@@ -149,16 +161,18 @@ impl Parser {
         if self.check_keyword("fn") {
             self.advance();
             let name = self.take_name()?;
+            let id = self.fresh_id();
             self.expect_operator("(")?;
             let mut params = Vec::new();
             while !self.check_operator(")") {
                 let param = self.take_name()?;
+                let param_id = self.fresh_id();
                 let mut hint = None;
                 if self.check_operator(":") {
                     self.advance();
                     hint = Some(self.parse_type()?);
                 }
-                params.push((param, hint));
+                params.push((param, hint, param_id));
                 if self.check_operator(",") {
                     self.advance();
                 }
@@ -171,9 +185,9 @@ impl Parser {
             }
             let body = self.block()?;
             if exported {
-                return Ok(Stmt::ExportFunction { name, params, returns, body });
+                return Ok(Stmt::ExportFunction { name, id, params, returns, body });
             }
-            return Ok(Stmt::Function { name, params, returns, body });
+            return Ok(Stmt::Function { name, id, params, returns, body });
         }
         if exported {
             return Err(format!("export must come before fn at line {}", self.line()));
@@ -195,8 +209,9 @@ impl Parser {
             }
             self.advance();
             let alias = self.take_name()?;
+            let id = self.fresh_id();
             self.expect_operator(";")?;
-            return Ok(Stmt::Import { path, alias });
+            return Ok(Stmt::Import { path, alias, id });
         }
         if self.check_keyword("use") {
             self.advance();
@@ -243,6 +258,7 @@ impl Parser {
                 self.advance();
             }
             let name = self.take_name()?;
+            let id = self.fresh_id();
             if !self.check_keyword("in") {
                 return Err(format!("a for loop needs 'in' at line {}", self.line()));
             }
@@ -252,7 +268,7 @@ impl Parser {
                 self.expect_operator(")")?;
             }
             let body = self.block()?;
-            return Ok(Stmt::For { name, iterable, body });
+            return Ok(Stmt::For { name, id, iterable, body });
         }
         if self.check_keyword("return") {
             self.advance();
@@ -293,7 +309,7 @@ impl Parser {
             self.advance();
             let value = self.assignment()?;
             return match left {
-                Expr::Name(name) => Ok(Expr::Assign { name, value: Box::new(value) }),
+                Expr::Name { name, id } => Ok(Expr::Assign { name, id, value: Box::new(value) }),
                 Expr::Index { object, index } => Ok(Expr::IndexAssign { object, index, value: Box::new(value) }),
                 Expr::Member { object, name } => Ok(Expr::MemberAssign { object, name, value: Box::new(value) }),
                 _ => Err(format!("cannot assign to that at line {}", self.line())),
@@ -444,7 +460,8 @@ impl Parser {
             }
             Token::Name(name) => {
                 self.advance();
-                Ok(Expr::Name(name))
+                let id = self.fresh_id();
+                Ok(Expr::Name { name, id })
             }
             Token::Keyword(word) if word == "fn" => {
                 self.advance();
@@ -452,12 +469,13 @@ impl Parser {
                 let mut params = Vec::new();
                 while !self.check_operator(")") {
                     let param = self.take_name()?;
+                    let param_id = self.fresh_id();
                     let mut hint = None;
                     if self.check_operator(":") {
                         self.advance();
                         hint = Some(self.parse_type()?);
                     }
-                    params.push((param, hint));
+                    params.push((param, hint, param_id));
                     if self.check_operator(",") {
                         self.advance();
                     }

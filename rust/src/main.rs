@@ -2,6 +2,7 @@ mod ast;
 mod checker;
 mod lexer;
 mod parser;
+mod resolver;
 mod types;
 mod vm;
 
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut machine = vm::Machine::new(base);
-    match machine.run(&program) {
+    match machine.run(&program, parser.ids_used()) {
         Ok(()) => {
             for line in machine.output {
                 println!("{line}");
