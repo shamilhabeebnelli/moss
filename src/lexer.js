@@ -1,6 +1,6 @@
 export const KEYWORDS = new Set([
   "let", "fn", "return", "if", "else", "while", "for", "in", "true", "false", "nil", "and", "or", "not",
-  "break", "continue", "print",
+  "break", "continue", "print", "use",
 ]);
 
 const TWO_CHAR = new Set(["==", "!=", "<=", ">=", "&&", "||", ".."]);

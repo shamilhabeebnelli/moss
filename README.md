@@ -65,6 +65,26 @@ Built in:
 - web: `serve`, `text`, `html`, `json`, `status`, `redirect`, `query`
 - `print`
 
+## Libraries
+
+`use "lib/text.moss";` pulls a file in at compile time, once, with paths relative to the file that asked
+for it. A library is an ordinary moss file full of functions; there is nothing to register and no build
+step.
+
+```
+use "lib/text.moss";
+use "lib/lists.moss";
+
+print(titlecase("the quick brown fox"));
+print(unique([3, 1, 3, 2, 1]));
+```
+
+Two libraries ship in `lib/`: `text.moss` (repeat, titlecase, count_words) and `lists.moss`
+(contains_item, unique, max_of). `examples/libraries.moss` uses both.
+
+`use` needs a file system, so it works from the command line and not in the playground; the playground
+says so plainly instead of failing quietly.
+
 ## A web program
 
 `examples/webapp.moss` is a small site: routes, a layout function, a counter, JSON at `/api`, and a 404.
@@ -116,7 +136,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-49 tests, and they are the point:
+55 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -152,8 +172,9 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   function is not arity checked.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
 - **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
-- **No modules or imports.** One file per program, plus the builtins. This is the biggest gap for
-  libraries: a library today is a set of builtins, not a file you can import.
+- **`use` is textual inclusion, not a module system.** A library is pasted in at compile time: no
+  namespaces, no private names, no separate compilation, and two libraries that both declare `helper`
+  will collide. It works, and it is not what a real module system would do.
 - **The web server is single threaded and blocking.** One request at a time, no `await`, no streaming,
   no TLS, no cookies, no sessions, no uploads beyond a request body read into memory. It is enough to
   serve a small site and not enough to serve a busy one.

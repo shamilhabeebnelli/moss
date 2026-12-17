@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
+import { loadProgram, LoadError } from "../src/loader.js";
+import { compile } from "../src/compiler.js";
+import { run } from "../src/vm.js";
 import { callFunction } from "../src/vm.js";
 import { ParseError } from "../src/parser.js";
 import { CheckError } from "../src/checker.js";
@@ -12,7 +15,7 @@ import { LexError } from "../src/lexer.js";
 
 const report = (error) => {
   if (error instanceof LexError || error instanceof ParseError || error instanceof CheckError
-      || error instanceof CompileError || error instanceof RuntimeError) {
+      || error instanceof CompileError || error instanceof RuntimeError || error instanceof LoadError) {
     console.error(`moss: ${error.message}`);
     return;
   }
@@ -73,9 +76,11 @@ if (file) {
   try {
     const pending = [];
     const output = [];
-    const source = readFileSync(file, "utf8");
-    const result = evaluate(source, { output, host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
-                                     maxSteps: serve ? 200_000_000 : 5_000_000 });
+    const program = loadProgram(file);
+    const bytecode = compile(program);
+    const result = run(bytecode, { output, host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
+                                   maxSteps: serve ? 200_000_000 : 5_000_000 });
+    result.warnings = bytecode.warnings || [];
     for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);
     if (result.output.length) console.log(result.output.join("\n"));
     if (serve) {

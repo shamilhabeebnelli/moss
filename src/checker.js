@@ -106,6 +106,8 @@ class Checker {
       case "Break":
       case "Continue":
         return;
+      case "Use":
+        throw new CheckError(`use "${node.path}" was not resolved: the playground has no files to read`, node.line);
       default:
         throw new CheckError(`cannot check ${node.type}`, node.line || 0);
     }

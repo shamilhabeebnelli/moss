@@ -334,8 +334,8 @@ class Compiler {
   }
 }
 
-export function compile(source) {
-  const program = parse(source);
+export function compile(input) {
+  const program = typeof input === "string" ? parse(input) : input;
   const { warnings } = check(program);
   const compiler = new Compiler();
   compiler.loops = [];

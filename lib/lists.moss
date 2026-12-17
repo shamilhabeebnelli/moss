@@ -1,0 +1,31 @@
+fn contains_item(items, value) {
+  for (item in items) {
+    if (item == value) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn unique(items) {
+  let out = [];
+  for (item in items) {
+    if (not contains_item(out, item)) {
+      push(out, item);
+    }
+  }
+  return out;
+}
+
+fn max_of(numbers) {
+  if (len(numbers) == 0) {
+    return nil;
+  }
+  let best = numbers[0];
+  for (number in numbers) {
+    if (number > best) {
+      best = number;
+    }
+  }
+  return best;
+}

@@ -70,6 +70,12 @@ class Parser {
       this.expect("operator", ";");
       return { type: "Continue", line: token.line };
     }
+    if (this.check("keyword", "use")) {
+      const token = this.tokens[this.index - 1];
+      const target = this.expect("string", undefined, "expected a file path in quotes after use");
+      this.expect("operator", ";");
+      return { type: "Use", path: target.value, line: token.line };
+    }
     if (this.check("keyword", "print")) {
       const token = this.tokens[this.index - 1];
       const value = this.expression();
