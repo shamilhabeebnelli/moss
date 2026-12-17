@@ -9,7 +9,7 @@ export function typeFromNode(node) {
     const params = node.args.map(typeFromNode).join(", ");
     return `fn(${params}) -> ${typeFromNode(node.returns)}`;
   }
-  if (node.name === "list" || node.name === "map") {
+  if (node.name === "list" || node.name === "map" || node.name === "result") {
     const inner = node.args.length ? typeFromNode(node.args[0]) : ANY;
     return `${node.name}<${inner}>`;
   }
@@ -18,8 +18,12 @@ export function typeFromNode(node) {
 }
 
 export function inner(type) {
-  const match = /^(list|map)<(.+)>$/.exec(type || "");
+  const match = /^(list|map|result)<(.+)>$/.exec(type || "");
   return match ? match[2] : ANY;
+}
+
+export function isResult(type) {
+  return /^result<.+>$/.test(type || "");
 }
 
 export function isList(type) {
@@ -80,6 +84,7 @@ export function compatible(wanted, given) {
   if (wanted === "nil" || given === "nil") return false;
   if (isList(wanted) && isList(given)) return compatible(inner(wanted), inner(given));
   if (isMap(wanted) && isMap(given)) return compatible(inner(wanted), inner(given));
+  if (isResult(wanted) && isResult(given)) return compatible(inner(wanted), inner(given));
   if (isFunction(wanted) && isFunction(given)) {
     const left = signature(wanted);
     const right = signature(given);
@@ -99,6 +104,7 @@ export function join(left, right) {
   if (right === NIL) return left;
   if (isList(left) && isList(right)) return `list<${join(inner(left), inner(right))}>`;
   if (isMap(left) && isMap(right)) return `map<${join(inner(left), inner(right))}>`;
+  if (isResult(left) && isResult(right)) return `result<${join(inner(left), inner(right))}>`;
   return ANY;
 }
 

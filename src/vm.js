@@ -56,6 +56,8 @@ const typeName = (value) => {
   return "unknown";
 };
 
+const nilValue = () => null;
+
 export const formatValue = (value) => {
   if (value === null || value === undefined) return "nil";
   if (isNumber(value)) return Number.isInteger(value) ? String(value) : String(Math.round(value * 1e10) / 1e10);
@@ -126,6 +128,16 @@ export function createBuiltins(output, host = null) {
       return parsed;
     }
     throw new RuntimeError(`num() cannot convert a ${typeName(value)}`, line);
+  });
+  define("parse_number", 1, (args, line) => {
+    const value = args[0];
+    if (isNumber(value)) return new Map([["ok", true], ["value", value]]);
+    if (!isString(value)) return new Map([["ok", false], ["error", `cannot read a ${typeName(value)} as a number`]]);
+    const text = value.trim();
+    if (text.length === 0) return new Map([["ok", false], ["error", "there is no number here"]]);
+    const parsed = Number(text);
+    if (Number.isNaN(parsed)) return new Map([["ok", false], ["error", `${JSON.stringify(value)} is not a number`]]);
+    return new Map([["ok", true], ["value", parsed]]);
   });
   define("type", 1, (args) => typeName(args[0]));
 
@@ -286,6 +298,38 @@ export function createBuiltins(output, host = null) {
   });
 
   define("clock", 0, () => Date.now() / 1000);
+
+  define("ok", 1, (args) => new Map([["ok", true], ["value", args[0]]]));
+  define("err", 1, (args, line) => {
+    if (!isString(args[0])) throw new RuntimeError("err() needs a message string", line);
+    return new Map([["ok", false], ["error", args[0]]]);
+  });
+  define("is_ok", 1, (args, line) => {
+    if (!isMap(args[0])) throw new RuntimeError("is_ok() needs a result", line);
+    return args[0].get("ok") === true;
+  });
+  define("is_err", 1, (args, line) => {
+    if (!isMap(args[0])) throw new RuntimeError("is_err() needs a result", line);
+    return args[0].get("ok") === false;
+  });
+  define("unwrap", 1, (args, line) => {
+    const [result] = args;
+    if (!isMap(result) || !result.has("ok")) throw new RuntimeError("unwrap() needs a result", line);
+    if (result.get("ok") !== true) {
+      throw new RuntimeError(`unwrap() on an error: ${formatValue(result.get("error"))}`, line);
+    }
+    return result.get("value");
+  });
+  define("unwrap_or", 2, (args, line) => {
+    const [result, fallback] = args;
+    if (!isMap(result) || !result.has("ok")) throw new RuntimeError("unwrap_or() needs a result", line);
+    return result.get("ok") === true ? result.get("value") : fallback;
+  });
+  define("error_of", 1, (args, line) => {
+    const [result] = args;
+    if (!isMap(result) || !result.has("ok")) throw new RuntimeError("error_of() needs a result", line);
+    return result.get("ok") === true ? nilValue() : result.get("error");
+  });
 
   define("serve", 2, (args, line) => {
     const [port, handler] = args;
@@ -480,6 +524,30 @@ export function run(bytecode, options = {}) {
         pointer = frame.pointer;
         environment = frame.environment;
         stack.push(value);
+        break;
+      }
+      case "TRY": {
+        const value = stack[stack.length - 1];
+        if (!isMap(value) || !value.has("ok")) {
+          throw new RuntimeError("? needs a result value", line);
+        }
+        if (value.get("ok") !== true) {
+          const frame = frames.pop();
+          if (!frame) {
+            stack.push(value);
+            pointer = code.length;
+            break;
+          }
+          code = frame.code;
+          lines = frame.lines;
+          constants = frame.constants;
+          pointer = frame.pointer;
+          environment = frame.environment;
+          stack.pop();
+          stack.push(value);
+          break;
+        }
+        stack[stack.length - 1] = value.get("value");
         break;
       }
       case "PRINT":

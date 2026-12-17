@@ -111,7 +111,7 @@ export function tokenize(source) {
       continue;
     }
 
-    if ("+-*/%(){}[],:;<>!=.".includes(char)) {
+    if ("+-*/%(){}[],:;<>!=.?".includes(char)) {
       advance();
       push("operator", char, startLine, startColumn);
       continue;

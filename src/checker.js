@@ -1,4 +1,4 @@
-import { ANY, compatible, describe, inner, isFunction, isList, isMap, join, signature, typeFromNode } from "./types.js";
+import { ANY, compatible, describe, inner, isFunction, isList, isMap, isResult, join, signature, typeFromNode } from "./types.js";
 
 export class CheckError extends Error {
   constructor(message, line) {
@@ -26,6 +26,11 @@ const BUILTIN_TYPES = new Map([
   ["text", "fn(any) -> map<string>"], ["html", "fn(any) -> map<string>"], ["json", "fn(any) -> map<string>"],
   ["status", "fn(number, map<string>) -> map<string>"], ["redirect", "fn(string) -> map<string>"],
   ["query", "fn(map<string>, string, any) -> any"], ["serve", "fn(number, fn(any) -> any) -> nil"],
+  ["ok", "fn(any) -> result<any>"], ["err", "fn(string) -> result<any>"],
+  ["is_ok", "fn(result<any>) -> boolean"], ["is_err", "fn(result<any>) -> boolean"],
+  ["unwrap", "fn(result<any>) -> any"], ["unwrap_or", "fn(result<any>, any) -> any"],
+  ["error_of", "fn(result<any>) -> any"],
+  ["parse_number", "fn(any) -> result<number>"],
 ]);
 
 class Scope {
@@ -169,6 +174,9 @@ class Checker {
 
   function(node, name) {
     const hasReturn = JSON.stringify(node.body).includes('"Return"');
+    if (!hasReturn && node.returns && typeFromNode(node.returns) !== "nil") {
+      throw new CheckError(`fn ${name} says it returns ${describe(typeFromNode(node.returns))} but never returns`, node.line);
+    }
     if (!hasReturn) this.warnings.push(`fn ${name} never returns a value, so it gives back nil`);
     const frame = { returns: node.returns ? typeFromNode(node.returns) : ANY, seen: [] };
     this.functionStack.push(frame);
@@ -247,6 +255,18 @@ class Checker {
         if (isMap(object)) this.expectType(inner(object), value, node.line, `.${node.name}`);
         return value;
       }
+      case "Try": {
+        const valueType = this.expression(node.value);
+        const frame = this.functionStack[this.functionStack.length - 1];
+        if (!frame) throw new CheckError("? can only be used inside a function", node.line);
+        if (frame.returns !== ANY && !isResult(frame.returns)) {
+          throw new CheckError(`? needs a function that returns a result, and this one returns ${describe(frame.returns)}`, node.line);
+        }
+        if (valueType !== ANY && !isResult(valueType)) {
+          throw new CheckError(`? needs a result and is given ${describe(valueType)}`, node.line);
+        }
+        return inner(valueType);
+      }
       case "Call":
         return this.call(node);
       case "Lambda": {
@@ -298,7 +318,7 @@ class Checker {
         shape.params.forEach((wanted, index) => {
           this.expectType(wanted, args[index], node.line, `argument ${index + 1} of ${node.callee.name}`);
         });
-        return shape.returns;
+        return refineBuiltin(node.callee.name, args, shape.returns);
       }
     }
     if (isFunction(callee)) {
@@ -310,6 +330,12 @@ class Checker {
     }
     return ANY;
   }
+}
+
+function refineBuiltin(name, args, fallback) {
+  if (name === "ok" && args.length === 1) return `result<${args[0]}>`;
+  if ((name === "unwrap" || name === "unwrap_or") && args.length && isResult(args[0])) return inner(args[0]);
+  return fallback;
 }
 
 export function check(program) {

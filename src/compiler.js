@@ -330,6 +330,11 @@ class Compiler {
         this.emit("SET_FIELD", this.constant(node.name), node.line);
         return;
       }
+      case "Try": {
+        this.compileExpression(node.value);
+        this.emit("TRY", null, node.line);
+        return;
+      }
       case "Call": {
         this.compileExpression(node.callee);
         for (const arg of node.args) this.compileExpression(arg);

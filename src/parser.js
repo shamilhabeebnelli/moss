@@ -283,6 +283,10 @@ class Parser {
         expression = { type: "Member", object: expression, name: name.value, line: expression.line };
         continue;
       }
+      if (this.check("operator", "?")) {
+        expression = { type: "Try", value: expression, line: expression.line };
+        continue;
+      }
       return expression;
     }
   }
