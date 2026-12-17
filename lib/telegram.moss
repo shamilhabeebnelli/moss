@@ -46,7 +46,7 @@ export fn reply_text(update) -> any {
   let words = split(trim(text), " ");
   let command = words[0];
   if (command == "/start") {
-    return "Hello. I am a bot written in moss, a small language of my own. Try /help.";
+    return "Hello. I am a bot written in moss, a language of my own with modules, types, results, a garbage collector and two engines. Try /help.";
   }
   if (command == "/help") {
     return "/start hello, /help this, /time the clock on the server, /echo <words> repeat them back.";

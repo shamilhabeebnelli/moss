@@ -233,7 +233,7 @@ node bin/moss.js --serve app.moss
 
 ## Testing moss in moss
 
-`lib/check.moss` is small on purpose:
+`lib/check.moss` is kept short on purpose:
 
 ```
 use "lib/check.moss";
