@@ -2,6 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { loadModules } from "./modules.js";
 import { compileModules } from "./compiler.js";
 import { run, callFunction } from "./vm.js";
+import { requestSync } from "./http.js";
 
 const handlers = new Map();
 const output = [];
@@ -30,7 +31,7 @@ parentPort.on("message", (job) => {
     return;
   }
   try {
-    const reply = callFunction(handler, [job.message], { output, host: { onServe() {} }, maxSteps: 20_000_000 });
+    const reply = callFunction(handler, [job.message], { output, http: requestSync, env: (name) => process.env[name], host: { onServe() {} }, maxSteps: 20_000_000 });
     const read = (key, fallback) => (reply instanceof Map && reply.has(key) ? reply.get(key) : fallback);
     send({
       id: job.id,

@@ -32,6 +32,10 @@ const BUILTIN_TYPES = new Map([
   ["error_of", "fn(result<any>) -> any"],
   ["parse_number", "fn(any) -> result<number>"],
   ["sleep", "fn(number) -> nil"],
+  ["http_get", "fn(string, any) -> result<map<any>>"],
+  ["http_post", "fn(string, any, any) -> result<map<any>>"],
+  ["parse_json", "fn(any) -> result<any>"],
+  ["env", "fn(string) -> any"],
   ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
 ]);
 

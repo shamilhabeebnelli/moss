@@ -9,6 +9,7 @@ import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } 
 import { compile, compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
 import { WorkerPool, poolSize } from "../src/server.js";
+import { requestSync } from "../src/http.js";
 import { ParseError } from "../src/parser.js";
 import { CheckError } from "../src/checker.js";
 import { CompileError } from "../src/compiler.js";
@@ -107,7 +108,8 @@ if (file) {
     const pending = [];
     const output = [];
     const bytecode = compileModules(loadModules(file));
-    const result = run(bytecode, { output, host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
+    const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
+                                   host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: serve ? 200_000_000 : 5_000_000 });
     result.warnings = bytecode.warnings || [];
     for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);

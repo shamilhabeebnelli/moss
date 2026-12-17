@@ -1,0 +1,87 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { runSource } from "../src/moss.js";
+import { requestSync } from "../src/http.js";
+
+const PORT = 8251;
+const BASE = `http://127.0.0.1:${PORT}`;
+let server = null;
+
+const run = (source) => runSource(source, { http: requestSync });
+
+before(async () => {
+  server = spawn(process.execPath, ["test/fixtures/http-server.js", String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the fixture server did not start")), 8000);
+    server.stdout.on("data", (chunk) => {
+      if (String(chunk).includes("fixture on")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+});
+
+after(() => {
+  if (server) server.kill();
+});
+
+test("a get comes back as a result with a status and a body", () => {
+  const source = `
+let answer = http_get("${BASE}/hello", nil);
+print(is_ok(answer));
+print(unwrap(answer).status);
+print(unwrap(answer).body);
+`;
+  assert.equal(run(source), "true\n200\nhello from the fixture");
+});
+
+test("a missing page is still a successful call with a 404", () => {
+  assert.equal(run(`print(unwrap(http_get("${BASE}/missing", nil)).status);`), "404");
+});
+
+test("a post sends the body and reads the answer", () => {
+  const source = `
+let answer = http_post("${BASE}/echo", "name=shamil", nil);
+print(unwrap(answer).body);
+`;
+  assert.equal(run(source), "you sent name=shamil");
+});
+
+test("headers go out and come back", () => {
+  const source = `
+let answer = http_get("${BASE}/json", {accept: "application/json"});
+let reply = unwrap(answer);
+print(reply.headers["content-type"]);
+`;
+  assert.equal(run(source), "application/json");
+});
+
+test("json comes back parsed, and bad json is an error", () => {
+  const source = `
+let reply = unwrap(http_get("${BASE}/json", nil));
+let data = unwrap(parse_json(reply.body));
+print(data.ok);
+print(data.n);
+print(is_err(parse_json("not json")));
+`;
+  assert.equal(run(source), "true\n7\ntrue");
+});
+
+test("a refused connection is an error, not a crash", () => {
+  const source = `
+let answer = http_get("http://127.0.0.1:9/nothing", nil);
+print(is_err(answer));
+print(len(error_of(answer)) > 0);
+`;
+  assert.equal(run(source), "true\ntrue");
+});
+
+test("something that is not a url is an error", () => {
+  assert.equal(run('print(is_err(http_get("not a url", nil)));'), "true");
+});
+
+test("http without the command line says so plainly", () => {
+  assert.match(runSource('print(error_of(http_get("http://example.com", nil)));'), /http needs the command line/);
+});

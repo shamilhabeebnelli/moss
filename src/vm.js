@@ -110,6 +110,8 @@ const fromJs = (value) => {
 export function createBuiltins(output, host = null, controls = null) {
   const builtins = new Map();
   const heap = controls ? controls.heap : null;
+  const httpCall = controls && controls.http ? controls.http : null;
+  const envCall = controls && controls.env ? controls.env : null;
   const define = (name, arity, fn) => {
     const call = heap ? (args, line) => heap.track(fn(args, line)) : fn;
     builtins.set(name, { __mossFunction: true, builtin: true, name, arity, fn: call });
@@ -133,6 +135,51 @@ export function createBuiltins(output, host = null, controls = null) {
     }
     throw new RuntimeError(`num() cannot convert a ${typeName(value)}`, line);
   });
+  const asResult = (work) => {
+    try {
+      const answer = work();
+      const headers = new Map(Object.entries(answer.headers || {}));
+      return new Map([
+        ["ok", true],
+        ["value", new Map([["status", answer.status], ["body", answer.body], ["headers", headers]])],
+      ]);
+    } catch (error) {
+      return new Map([["ok", false], ["error", error.message]]);
+    }
+  };
+
+  const headerObject = (headers) => {
+    if (headers === null || headers === undefined) return {};
+    if (!isMap(headers)) throw new RuntimeError("http headers must be a map", 0);
+    const object = {};
+    for (const [key, value] of headers) object[String(key)] = formatValue(value);
+    return object;
+  };
+
+  const needsHttp = (line) => {
+    if (!httpCall) throw new RuntimeError("http needs the command line: run node bin/moss.js yourfile.moss", line);
+    return httpCall;
+  };
+
+  define("http_get", 2, (args, line) => asResult(() => needsHttp(line)({ method: "GET", url: String(args[0]), headers: headerObject(args[1]) })));
+  define("http_post", 3, (args, line) => asResult(() => needsHttp(line)({ method: "POST", url: String(args[0]), body: formatValue(args[1]), headers: headerObject(args[2]) })));
+
+  define("env", 1, (args, line) => {
+    const name = String(args[0]);
+    if (!envCall) throw new RuntimeError("env() needs the command line: run node bin/moss.js yourfile.moss", line);
+    const value = envCall(name);
+    return value === undefined ? null : value;
+  });
+
+  define("parse_json", 1, (args, line) => {
+    if (!isString(args[0])) return new Map([["ok", false], ["error", `cannot read a ${typeName(args[0])} as json`]]);
+    try {
+      return new Map([["ok", true], ["value", fromJs(JSON.parse(args[0]))]]);
+    } catch (error) {
+      return new Map([["ok", false], ["error", `not json: ${error.message}`]]);
+    }
+  });
+
   define("sleep", 1, (args, line) => {
     const milliseconds = args[0];
     if (!isNumber(milliseconds) || milliseconds < 0) throw new RuntimeError("sleep() needs a number of milliseconds", line);
@@ -381,7 +428,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;
