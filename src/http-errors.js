@@ -1,4 +1,4 @@
-export const defaultTimeout = 60_000;
+export const defaultTimeout = 65_000;
 export const helperGrace = 5_000;
 
 export function describeError(error) {

@@ -17,8 +17,8 @@ const server = createServer((request, response) => {
       served += 1;
       const updates = served === 1
         ? [
-            { update_id: 11, message: { message_id: 1, chat: { id: 555, type: "private" }, text: "/echo hello there" } },
-            { update_id: 12, message: { message_id: 2, chat: { id: 555, type: "private" }, text: "/nope" } },
+            { update_id: 11, message: { message_id: 1, date: 100, chat: { id: 555, type: "private" }, text: "/echo hello there" } },
+            { update_id: 12, message: { message_id: 2, date: 101, chat: { id: 555, type: "private" }, text: "/nope" } },
           ]
         : [];
       response.writeHead(200, { "content-type": "application/json" });
@@ -28,7 +28,7 @@ const server = createServer((request, response) => {
     if (url.endsWith("/sendMessage")) {
       appendFileSync(log, `${body}\n`);
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ ok: true, result: { message_id: 99 } }));
+      response.end(JSON.stringify({ ok: true, result: { message_id: 99, date: 102 } }));
       return;
     }
     if (url.endsWith("/badMethod")) {

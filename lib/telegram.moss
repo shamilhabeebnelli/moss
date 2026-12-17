@@ -92,6 +92,10 @@ export fn answer_updates(token, updates) -> number {
       print "could not answer: " + error_of(sent);
     } else {
       print "answered chat " + str(chat.id) + ": " + text;
+      let sent_at = unwrap(sent).date;
+      if (type(message.date) == "number" and type(sent_at) == "number") {
+        print "telegram reply latency: " + str(sent_at - message.date) + "s (Telegram timestamps)";
+      }
       answered = answered + 1;
     }
   }

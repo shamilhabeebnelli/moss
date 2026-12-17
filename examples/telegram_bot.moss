@@ -5,12 +5,19 @@ let token = env("MOSS_BOT_TOKEN");
 if (token == nil) {
   print "set MOSS_BOT_TOKEN to a bot token from @BotFather, then run this again";
 } else {
+  let hold = 25;
+  if (env("MOSS_BOT_SHORT_POLL") == "1") {
+    hold = 0;
+    print "telegram short polling (2s between empty polls)";
+  } else {
+    print "telegram long polling (25s hold)";
+  }
   print "moss bot is listening; press ctrl-c to stop";
   let offset = 0;
   let failures = 0;
   let connected = false;
   while (true) {
-    let round = telegram.poll_once(token, offset, 0);
+    let round = telegram.poll_once(token, offset, hold);
     if (is_err(round)) {
       failures = failures + 1;
       print "poll failed: " + error_of(round);
@@ -26,8 +33,8 @@ if (token == nil) {
       connected = true;
       failures = 0;
       offset = unwrap(round).offset;
-      if (unwrap(round).seen == 0) {
-        sleep(10000);
+      if (hold == 0 and unwrap(round).seen == 0) {
+        sleep(2000);
       }
     }
   }

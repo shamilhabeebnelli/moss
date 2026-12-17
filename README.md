@@ -337,7 +337,7 @@ Telegram client with `getUpdates`, `sendMessage` and a command handler, and
 Two things to know: the call blocks until the answer is back, which is fine inside a server because it
 only blocks that worker, and each call starts a helper process, so there are a few tens of
 milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
-reuse, and the only timeout is the default 30 seconds.
+reuse, and the only timeout is the default 65 seconds.
 
 ## Two engines
 

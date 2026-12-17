@@ -202,7 +202,7 @@ hanging.
 ## 10. Talking to the web
 
 - `http_get(url, headers)` and `http_post(url, body, headers)` return `result<map<any>>` with `status`,
-  `headers` and `body`. The default timeout is 60 seconds.
+  `headers` and `body`. The default timeout is 65 seconds.
 - `parse_json(text)` returns `result<any>`.
 - `env(name)` reads an environment variable, or `nil` when it is not set.
 
