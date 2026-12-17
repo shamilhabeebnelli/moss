@@ -14,7 +14,11 @@ fn hello(req) {
 }
 
 let routes = web.router();
+
 web.get(routes, "/slow", slow);
+
 web.get(routes, "/fast", fast);
+
 web.get(routes, "/hello", hello);
+
 web.serve_routes(8145, routes);

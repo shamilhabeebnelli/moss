@@ -1,7 +1,7 @@
 module check;
 
 export fn new_report() {
-  return {passed: 0, failures: []};
+  return { passed: 0, failures: [] };
 }
 
 export fn assert_equal(report, label, got, want) {

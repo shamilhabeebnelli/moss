@@ -30,7 +30,7 @@ export fn civil_from_days(days: number) -> map<number> {
     month = mp - 9;
     y = y + 1;
   }
-  return {year: y, month: month, day: day};
+  return { year: y, month: month, day: day };
 }
 
 fn pad(number: number, width: number) -> string {

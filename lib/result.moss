@@ -1,13 +1,13 @@
 module result;
 
-export fn map(result_value: result<any>, transform: fn(any) -> any) -> result<any> {
+export fn map(result_value: result<any>, transform: fn (any) -> any) -> result<any> {
   if (is_err(result_value)) {
     return result_value;
   }
   return ok(transform(unwrap(result_value)));
 }
 
-export fn map_err(result_value: result<any>, transform: fn(string) -> string) -> result<any> {
+export fn map_err(result_value: result<any>, transform: fn (string) -> string) -> result<any> {
   if (is_ok(result_value)) {
     return result_value;
   }

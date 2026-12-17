@@ -13,9 +13,11 @@ fn isPrime(n) {
 }
 
 let found = [];
+
 for (n in 2..40) {
   if (isPrime(n)) {
     push(found, n);
   }
 }
-print(join(found, " "));
+
+print join(found, " ");

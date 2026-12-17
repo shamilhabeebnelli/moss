@@ -5,7 +5,7 @@ export fn router() {
 }
 
 export fn route(routes, method, path, handler) {
-  push(routes, {method: method, path: path, handler: handler});
+  push(routes, { method: method, path: path, handler: handler });
   return routes;
 }
 
@@ -36,7 +36,7 @@ export fn respond(routes, req) {
 }
 
 export fn serve_routes(port, routes) {
-  serve(port, fn(req) {
+  serve(port, fn (req) {
     return respond(routes, req);
   });
 }

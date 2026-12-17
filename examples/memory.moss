@@ -1,23 +1,33 @@
-print("live at the start: " + str(heap_stats().live));
+print "live at the start: " + str(heap_stats().live);
 
 let i = 0;
+
 while (i < 50000) {
-  let row = {index: i, values: [i, i + 1, i + 2]};
+  let row = { index: i, values: [i, i + 1, i + 2] };
   i = i + 1;
 }
-print("live after 50000 dropped rows: " + str(heap_stats().live));
-print("collections so far: " + str(heap_stats().collections));
+
+print "live after 50000 dropped rows: " + str(heap_stats().live);
+
+print "collections so far: " + str(heap_stats().collections);
 
 let kept = [];
+
 let j = 0;
+
 while (j < 1000) {
-  push(kept, {index: j});
+  push(kept, { index: j });
   j = j + 1;
 }
+
 gc();
-print("kept on purpose: " + str(len(kept)));
-print("live with the kept rows: " + str(heap_stats().live));
+
+print "kept on purpose: " + str(len(kept));
+
+print "live with the kept rows: " + str(heap_stats().live);
 
 let cycle = {};
+
 cycle.self = cycle;
-print("a cycle can exist: " + str(cycle.self.self.self.self == cycle));
+
+print "a cycle can exist: " + str(cycle.self.self.self.self == cycle);

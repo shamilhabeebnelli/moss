@@ -1,22 +1,24 @@
 import "../lib/result.moss" as result;
 
-let answer = http_get("https://example.com/", {"accept": "text/html"});
+let answer = http_get("https://example.com/", { accept: "text/html" });
+
 if (is_err(answer)) {
-  print("could not reach it: " + error_of(answer));
+  print "could not reach it: " + error_of(answer);
 } else {
   let reply = unwrap(answer);
-  print("status " + str(reply.status));
-  print("content type " + reply.headers["content-type"]);
-  print("bytes " + str(len(reply.body)));
+  print "status " + str(reply.status);
+  print "content type " + reply.headers["content-type"];
+  print "bytes " + str(len(reply.body));
 }
 
-let posted = http_post("https://httpbin.org/post", json_stringify({hello: "moss"}), {"content-type": "application/json"});
+let posted = http_post("https://httpbin.org/post", json_stringify({ hello: "moss" }), { "content-type": "application/json" });
+
 if (is_ok(posted)) {
   let reply = unwrap(posted);
   let data = parse_json(reply.body);
   if (is_ok(data)) {
-    print("the echo came back as " + str(unwrap(data).json.hello));
+    print "the echo came back as " + str(unwrap(data).json.hello);
   }
 } else {
-  print("post failed: " + error_of(posted));
+  print "post failed: " + error_of(posted);
 }

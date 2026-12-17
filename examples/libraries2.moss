@@ -3,18 +3,30 @@ import "../lib/dates.moss" as dates;
 import "../lib/validate.moss" as validate;
 import "../lib/check.moss" as check;
 
-print(numbers.with_thousands(1234567));
-print(numbers.round_to(3.14159, 2));
-print(numbers.percent(1, 3));
-print(dates.format_date(1765983600));
-print(dates.format_time(1765983600));
-print(dates.weekday(1765983600));
-print(validate.is_number_text("-12.5"));
-print(validate.looks_like_email("shamil@example.com"));
-print(validate.problems([["name", validate.required("", "name")], ["age", validate.required(30, "age")]]));
+print numbers.with_thousands(1234567);
+
+print numbers.round_to(3.14159, 2);
+
+print numbers.percent(1, 3);
+
+print dates.format_date(1765983600);
+
+print dates.format_time(1765983600);
+
+print dates.weekday(1765983600);
+
+print validate.is_number_text("-12.5");
+
+print validate.looks_like_email("shamil@example.com");
+
+print validate.problems([["name", validate.required("", "name")], ["age", validate.required(30, "age")]]);
 
 let report = check.new_report();
+
 check.assert_equal(report, "two plus two", 2 + 2, 4);
+
 check.assert_true(report, "strings compare", "a" == "a");
+
 check.assert_equal(report, "this one fails on purpose", 1, 2);
-print(check.summary(report));
+
+print check.summary(report);

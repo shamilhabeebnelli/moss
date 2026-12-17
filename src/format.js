@@ -27,7 +27,15 @@ class Printer {
   }
 
   program(node) {
-    return node.body.map((statement) => this.statement(statement)).join("\n");
+    const parts = [];
+    let previous = null;
+    for (const statement of node.body) {
+      const header = previous && (previous === "Module" || previous === "Use" || previous === "Import")
+        && (statement.type === "Use" || statement.type === "Import");
+      parts.push(`${parts.length && !header ? "\n" : ""}${this.statement(statement)}`);
+      previous = statement.type;
+    }
+    return parts.join("\n");
   }
 
   body(node) {

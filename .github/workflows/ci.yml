@@ -16,6 +16,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: tests
         run: node --test test/*.test.js
+      - name: every source file is in the canonical layout
+        run: node bin/moss.js fmt --check examples/*.moss lib/*.moss
       - name: run an example
         run: node bin/moss.js examples/fizzbuzz.moss
       - name: run the result example

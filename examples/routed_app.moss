@@ -9,12 +9,15 @@ fn hello(req) {
 }
 
 fn api(req) {
-  return json({ok: true, route: req.path});
+  return json({ ok: true, route: req.path });
 }
 
 let routes = web.router();
+
 web.get(routes, "/", home);
+
 web.get(routes, "/hello", hello);
+
 web.get(routes, "/api", api);
 
 web.serve_routes(8082, routes);

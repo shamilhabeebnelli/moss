@@ -1,23 +1,22 @@
 fn page(title, body) {
-  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + title + "</title></head>" +
-         "<body><h1>" + title + "</h1>" + body + "</body></html>";
+  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + title + "</title></head>" + "<body><h1>" + title + "</h1>" + body + "</body></html>";
 }
 
 fn handle(req) {
   if (req.path == "/") {
-    return {status: 200, body: page("moss", "<p>this page was rendered by a moss program.</p>"), type: "text/html; charset=utf-8"};
+    return { status: 200, body: page("moss", "<p>this page was rendered by a moss program.</p>"), type: "text/html; charset=utf-8" };
   }
   if (req.path == "/time") {
-    return {status: 200, body: json_stringify({ok: true, path: req.path}), type: "application/json"};
+    return { status: 200, body: json_stringify({ ok: true, path: req.path }), type: "application/json" };
   }
   if (req.path == "/echo") {
     let name = "stranger";
     if (has(req.query, "name")) {
       name = req.query["name"];
     }
-    return {status: 200, body: page("echo", "<p>hello, " + name + "</p>"), type: "text/html; charset=utf-8"};
+    return { status: 200, body: page("echo", "<p>hello, " + name + "</p>"), type: "text/html; charset=utf-8" };
   }
-  return {status: 404, body: page("not found", "<p>no such page.</p>"), type: "text/html; charset=utf-8"};
+  return { status: 404, body: page("not found", "<p>no such page.</p>"), type: "text/html; charset=utf-8" };
 }
 
 serve(8080, handle);

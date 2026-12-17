@@ -32,7 +32,7 @@ export fn percent(part: number, whole: number) -> number {
   if (whole == 0) {
     return 0;
   }
-  return round_to((part / whole) * 100, 1);
+  return round_to(part / whole * 100, 1);
 }
 
 export fn clamp(number: number, low: number, high: number) -> number {

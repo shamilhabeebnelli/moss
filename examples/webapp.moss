@@ -1,22 +1,16 @@
 let visits = 0;
 
 fn layout(title, body) {
-  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + title + "</title>" +
-         "<style>body{font-family:Georgia,serif;max-width:40rem;margin:3rem auto;line-height:1.6}" +
-         "code{background:#f2efe6;padding:.1rem .3rem}</style></head>" +
-         "<body><h1>" + title + "</h1>" + body + "</body></html>";
+  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + title + "</title>" + "<style>body{font-family:Georgia,serif;max-width:40rem;margin:3rem auto;line-height:1.6}" + "code{background:#f2efe6;padding:.1rem .3rem}</style></head>" + "<body><h1>" + title + "</h1>" + body + "</body></html>";
 }
 
 fn home(req) {
   visits = visits + 1;
-  return html(layout("moss web", "<p>This page was built and served by a moss program. " +
-                    "Visits so far: " + visits + ".</p><p><a href=\"/about\">about</a> · " +
-                    "<a href=\"/greet?name=shamil\">greet</a></p>"));
+  return html(layout("moss web", "<p>This page was built and served by a moss program. " + "Visits so far: " + visits + ".</p><p><a href=\"/about\">about</a> · " + "<a href=\"/greet?name=shamil\">greet</a></p>"));
 }
 
 fn about(req) {
-  return html(layout("about", "<p>One language: lexer, parser, checker, compiler, virtual machine. " +
-                    "The server you are reading this on is a moss program too.</p>"));
+  return html(layout("about", "<p>One language: lexer, parser, checker, compiler, virtual machine. " + "The server you are reading this on is a moss program too.</p>"));
 }
 
 fn greet(req) {
@@ -25,7 +19,7 @@ fn greet(req) {
 }
 
 fn api(req) {
-  return json({ok: true, path: req.path, visits: visits});
+  return json({ ok: true, path: req.path, visits: visits });
 }
 
 fn notFound(req) {
@@ -33,10 +27,18 @@ fn notFound(req) {
 }
 
 fn handle(req) {
-  if (req.path == "/") { return home(req); }
-  if (req.path == "/about") { return about(req); }
-  if (req.path == "/greet") { return greet(req); }
-  if (req.path == "/api") { return api(req); }
+  if (req.path == "/") {
+    return home(req);
+  }
+  if (req.path == "/about") {
+    return about(req);
+  }
+  if (req.path == "/greet") {
+    return greet(req);
+  }
+  if (req.path == "/api") {
+    return api(req);
+  }
   return notFound(req);
 }
 

@@ -68,17 +68,23 @@ print add(1,2) * (3 + 4) ;
 let r = parse_number("4")? ;
 `;
   const expected = `module demo;
+
 let a: list<number> = [1, 2, 3];
+
 fn add(x: number, y: number) -> number {
   return x + y;
 }
+
 if (a[0] == 1) {
   print "yes";
 } else {
   print "no";
 }
+
 let m = { name: "moss", "two words": 2 };
+
 print add(1, 2) * (3 + 4);
+
 let r = parse_number("4")?;
 `;
   assert.equal(format(source), expected);
