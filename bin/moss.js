@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
+import { format } from "../src/format.js";
 import { loadProgram, LoadError } from "../src/loader.js";
 import { loadModules, ModuleError } from "../src/modules.js";
 import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
@@ -30,7 +31,7 @@ const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check"].includes(args[0]) ? args[0] : null;
 const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
 
 if (command === "get") {
@@ -102,6 +103,59 @@ const startServers = async (pending, file, output) => {
     server.listen(port, () => console.log(`moss: listening on http://localhost:${port} with ${pool.size} worker(s)`));
   }
 };
+
+if (command === "fmt") {
+  const files = args.slice(1).filter((arg) => !arg.startsWith("--"));
+  const check = args.includes("--check");
+  const stdout = args.includes("--stdout");
+  if (!files.length) {
+    console.error("moss: usage: moss fmt [--check] [--stdout] <file.moss>...");
+    process.exit(2);
+  }
+  let changed = 0;
+  let failed = 0;
+  for (const name of files) {
+    try {
+      const source = readFileSync(name, "utf8");
+      const formatted = format(source);
+      if (stdout) {
+        process.stdout.write(formatted);
+        continue;
+      }
+      if (formatted === source) continue;
+      if (check) {
+        console.error(`moss: ${name} is not formatted`);
+        failed += 1;
+        continue;
+      }
+      writeFileSync(name, formatted);
+      changed += 1;
+      console.log(`moss: formatted ${name}`);
+    } catch (error) {
+      report(error);
+      failed += 1;
+    }
+  }
+  if (check && failed === 0) console.log(`moss: ${files.length} file(s) already formatted`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+if (command === "check") {
+  const target = args.slice(1).find((arg) => !arg.startsWith("--"));
+  if (!target) {
+    console.error("moss: usage: moss check <file.moss>");
+    process.exit(2);
+  }
+  try {
+    const bytecode = compileModules(loadModules(target));
+    for (const warning of bytecode.warnings || []) console.error(`moss: warning: ${warning}`);
+    console.log(`moss: ${target} checks clean`);
+    process.exit(0);
+  } catch (error) {
+    report(error);
+    process.exit(1);
+  }
+}
 
 if (file) {
   try {

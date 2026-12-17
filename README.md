@@ -423,9 +423,28 @@ node bin/moss.js examples/fizzbuzz.moss
 node bin/moss.js            # repl
 ```
 
+## Tooling
+
+`moss fmt` rewrites a file into the one layout the language uses: two spaces a level, one statement a
+line, spaces around operators, and parentheses only where precedence needs them. It works on the parsed
+program, not on the text, so it cannot break a program: every `.moss` file in this repository is checked
+by a test that formats it and asserts the program that comes back out is the same tree, and that a
+second pass changes nothing. `--check` reports files that would change and exits 1, which is what a CI
+step wants. `--stdout` prints instead of writing, so it can sit in a pipe.
+
+```
+moss fmt examples/fizzbuzz.moss
+moss fmt --check examples/*.moss
+moss fmt --stdout examples/fizzbuzz.moss > tidy.moss
+```
+
+`moss check` compiles a program and stops, without running it, so types, names and modules are all
+checked and the answer is a line saying it is clean or the error with its line number. That is the
+command to put in front of a commit.
+
 ## Tests
 
-81 tests, and they are the point:
+175 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -451,6 +470,9 @@ node bin/moss.js            # repl
   `moss_modules`.
 - **The framework**: the router library dispatching by method and path, and a missing route answering
   with a 404 rather than an error.
+- **The formatter**: every `.moss` file in the repo formatted and compared as a program tree, a second
+  pass changing nothing, precedence parentheses added only where they are needed, and a deliberately
+  messy file coming out in the canonical layout.
 - **The web layer**: a real HTTP test that spawns the server, fetches `/`, a query string, a JSON
   endpoint with its status code, and a 404, plus a program that never calls `serve` exiting with a
   message instead of hanging.
