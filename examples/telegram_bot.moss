@@ -8,6 +8,7 @@ if (token == nil) {
   print "moss bot is listening; press ctrl-c to stop";
   let offset = 0;
   let failures = 0;
+  let connected = false;
   while (true) {
     let round = telegram.poll_once(token, offset, 0);
     if (is_err(round)) {
@@ -19,6 +20,10 @@ if (token == nil) {
       }
       sleep(wait);
     } else {
+      if (!connected or failures > 0) {
+        print "telegram poll succeeded";
+      }
+      connected = true;
       failures = 0;
       offset = unwrap(round).offset;
       if (unwrap(round).seen == 0) {
