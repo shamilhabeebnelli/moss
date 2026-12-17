@@ -482,7 +482,7 @@ command to put in front of a commit.
 
 ## Tests
 
-199 tests, and they are the point:
+210 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -521,6 +521,9 @@ command to put in front of a commit.
 - **The formatter**: every `.moss` file in the repo formatted and compared as a program tree, a second
   pass changing nothing, precedence parentheses added only where they are needed, and a deliberately
   messy file coming out in the canonical layout.
+- **The example service**: started for real, then every route checked, including a note created through
+  a POST, an unknown id answering 404, a body that is not JSON answering 400, a note without text
+  answering 400, and a route that does not exist answering 404.
 - **The web layer**: a real HTTP test that spawns the server, fetches `/`, a query string, a JSON
   endpoint with its status code, and a 404, plus a program that never calls `serve` exiting with a
   message instead of hanging.
@@ -533,6 +536,21 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
 3. The counter increment at the end of a `for` loop left its value on the stack instead of dropping it,
    so every iteration leaked one slot and a call inside a loop eventually called a number. Found by a
    library test, fixed with a pop.
+
+## A service you can run
+
+`examples/service.moss` is a whole little service in about sixty lines: a page listing notes, a JSON list,
+a POST that creates one, a lookup by id, and a health check. Every failure is a status code with a JSON
+message, never a crash.
+
+```
+node bin/moss.js --serve examples/service.moss --workers 1
+curl -s localhost:8260/health
+curl -s -X POST -d '{"text":"buy milk"}' localhost:8260/notes
+curl -s "localhost:8260/note?id=1"
+```
+
+`test/service.test.js` starts it and checks every route, including the two 400s and the 404.
 
 ## The specification
 

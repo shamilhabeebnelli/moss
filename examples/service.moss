@@ -1,0 +1,57 @@
+import "../lib/web.moss" as web;
+
+let notes = [];
+
+fn list_page(req) {
+  let lines = "<h1>notes</h1><ul>";
+  for (note in notes) {
+    lines = lines + "<li>" + str(note.id) + ": " + note.text + "</li>";
+  }
+  return html(lines + "</ul><p>" + str(len(notes)) + " note(s)</p>");
+}
+
+fn list_notes(req) {
+  return json({ count: len(notes), notes: notes });
+}
+
+fn create_note(req) {
+  let body = parse_json(req.body);
+  if (is_err(body)) {
+    return status(400, json({ error: "the body has to be json: " + error_of(body) }));
+  }
+  let text = unwrap(body).text;
+  if (text == nil or len(str(text)) == 0) {
+    return status(400, json({ error: "a note needs a text field" }));
+  }
+  let note = { id: len(notes) + 1, text: str(text) };
+  push(notes, note);
+  return status(201, json(note));
+}
+
+fn show_note(req) {
+  let wanted = num(query(req, "id", "0"));
+  for (note in notes) {
+    if (note.id == wanted) {
+      return json(note);
+    }
+  }
+  return status(404, json({ error: "no note with id " + str(wanted) }));
+}
+
+fn health(req) {
+  return json({ ok: true, notes: len(notes) });
+}
+
+let routes = web.router();
+
+web.get(routes, "/", list_page);
+
+web.get(routes, "/notes", list_notes);
+
+web.post(routes, "/notes", create_note);
+
+web.get(routes, "/note", show_note);
+
+web.get(routes, "/health", health);
+
+web.serve_routes(8260, routes);
