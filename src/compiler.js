@@ -1,6 +1,6 @@
 import { parse } from "./parser.js";
 import { check, CheckError } from "./checker.js";
-import { checkMemberAccess } from "./modules.js";
+import { checkMemberAccess } from "./member.js";
 
 export { CheckError };
 
