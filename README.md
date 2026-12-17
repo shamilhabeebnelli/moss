@@ -341,8 +341,8 @@ JavaScript, and it is the one with modules, the checker, results, the collector,
 HTTP client. `rust/` is a Rust engine with its own lexer, parser and interpreter; `cargo build --release
 --manifest-path rust/Cargo.toml` builds it, and `node --test test/rust.test.js` runs the same programs
 through both and refuses to pass unless they print the same thing. The Rust engine has modules, imports,
-result values, `?` and a type checker now; it does not yet have the collector, the worker pool, HTTP or the
-Telegram client, and the parity test names what it skips. The Rust checker refuses the same programs the
+result values, `?`, a type checker and its own collector now; it does not yet have the worker pool, HTTP or
+the Telegram client, and the parity test names what it skips. The Rust checker refuses the same programs the
 reference checker refuses, with the same reasons, though not yet with the line number.
 
 ## Speed, measured
@@ -374,7 +374,8 @@ in the commits and in `bench/RESULTS.md` history: the Node interpreter lost a pe
 and a per-step method call; a numeric opcode table was tried and removed for being 50% slower on
 `sum_loop`; the Rust map started as a vector of pairs and became a vector plus an index, which took
 `map_build` from 23s to 0.10s; the Rust name lookup stopped probing each scope twice, which took
-`sum_loop` from 1.06s to 0.85s; and then names were resolved to a scope depth and a slot number
+`sum_loop` from 1.06s to 0.85s; the Rust engine got a collector that breaks cycles, which took a program
+building half a million self-referencing maps from 298 MB of memory to 4.6 MB; and then names were resolved to a scope depth and a slot number
 instead of being looked up by name at runtime, which took it from 0.85s to 0.48s. That last change is why
 `while` and `if` bodies now get their own scope in the Rust engine, which the resolver and the machine
 have to agree on.

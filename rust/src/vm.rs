@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 #[derive(Clone)]
 pub enum Value {
@@ -156,6 +156,50 @@ enum Flow {
 
 const PROPAGATE: &str = "\u{1}propagate";
 
+enum Tracked {
+    List(Weak<RefCell<Vec<Value>>>),
+    Map(Weak<RefCell<MapValue>>),
+}
+
+fn mark_value(value: &Value, marked: &mut Vec<usize>, ids: &HashMap<usize, usize>) {
+    let address = match value {
+        Value::List(items) => Rc::as_ptr(items) as *const u8 as usize,
+        Value::Map(entries) => Rc::as_ptr(entries) as *const u8 as usize,
+        Value::Function(function) => Rc::as_ptr(function) as *const u8 as usize,
+        _ => return,
+    };
+    let Some(id) = ids.get(&address).copied() else { return };
+    if marked.contains(&id) {
+        return;
+    }
+    marked.push(id);
+    match value {
+        Value::List(items) => {
+            for item in items.borrow().iter() {
+                mark_value(item, marked, ids);
+            }
+        }
+        Value::Map(entries) => {
+            for (_, item) in entries.borrow().entries.iter() {
+                mark_value(item, marked, ids);
+            }
+        }
+        Value::Function(function) => mark_env(&function.closure, marked, ids),
+        _ => {}
+    }
+}
+
+fn mark_env(scope: &Rc<RefCell<Env>>, marked: &mut Vec<usize>, ids: &HashMap<usize, usize>) {
+    let mut current = Some(scope.clone());
+    while let Some(scope) = current {
+        let borrow = scope.borrow();
+        for slot in borrow.vars.iter().flatten() {
+            mark_value(slot, marked, ids);
+        }
+        current = borrow.parent.clone();
+    }
+}
+
 pub struct Machine {
     pub output: Vec<String>,
     propagated: Option<Value>,
@@ -163,6 +207,12 @@ pub struct Machine {
     base: PathBuf,
     modules: HashMap<PathBuf, Value>,
     table: Rc<Vec<Option<Slot>>>,
+    tracked: Vec<Tracked>,
+    ids: HashMap<usize, usize>,
+    allocated: usize,
+    threshold: usize,
+    pinned: Vec<Value>,
+    collections: usize,
 }
 
 impl Machine {
@@ -174,7 +224,84 @@ impl Machine {
             base,
             modules: HashMap::new(),
             table: Rc::new(Vec::new()),
+            tracked: Vec::new(),
+            ids: HashMap::new(),
+            allocated: 0,
+            threshold: 4000,
+            pinned: Vec::new(),
+            collections: 0,
         }
+    }
+
+    fn track_list(&mut self, items: Vec<Value>) -> Value {
+        let value = Rc::new(RefCell::new(items));
+        self.register(Rc::as_ptr(&value) as *const u8 as usize, Tracked::List(Rc::downgrade(&value)));
+        Value::List(value)
+    }
+
+    fn track_map(&mut self, map: MapValue) -> Value {
+        let value = Rc::new(RefCell::new(map));
+        self.register(Rc::as_ptr(&value) as *const u8 as usize, Tracked::Map(Rc::downgrade(&value)));
+        Value::Map(value)
+    }
+
+    fn register(&mut self, address: usize, entry: Tracked) {
+        let id = self.tracked.len();
+        self.tracked.push(entry);
+        self.ids.insert(address, id);
+        self.allocated += 1;
+    }
+
+    fn collect(&mut self, scope: &Rc<RefCell<Env>>) -> usize {
+        let mut marked = Vec::new();
+        mark_env(&self.globals, &mut marked, &self.ids);
+        mark_env(scope, &mut marked, &self.ids);
+        for value in self.pinned.clone() {
+            mark_value(&value, &mut marked, &self.ids);
+        }
+        let mut survivors = Vec::new();
+        let mut ids = HashMap::new();
+        let mut freed = 0;
+        for id in 0..self.tracked.len() {
+            let address = match &self.tracked[id] {
+                Tracked::List(items) => items.upgrade().map(|items| Rc::as_ptr(&items) as *const u8 as usize),
+                Tracked::Map(entries) => entries.upgrade().map(|entries| Rc::as_ptr(&entries) as *const u8 as usize),
+            };
+            let Some(address) = address else { continue };
+            if marked.contains(&id) {
+                ids.insert(address, survivors.len());
+                survivors.push(std::mem::replace(&mut self.tracked[id], Tracked::List(Weak::new())));
+                continue;
+            }
+            match &self.tracked[id] {
+                Tracked::List(items) => {
+                    if let Some(items) = items.upgrade() {
+                        items.borrow_mut().clear();
+                        freed += 1;
+                    }
+                }
+                Tracked::Map(entries) => {
+                    if let Some(entries) = entries.upgrade() {
+                        let mut borrow = entries.borrow_mut();
+                        borrow.entries.clear();
+                        borrow.index.clear();
+                        freed += 1;
+                    }
+                }
+            }
+        }
+        self.tracked = survivors;
+        self.ids = ids;
+        self.allocated = 0;
+        self.collections += 1;
+        freed
+    }
+
+    fn maybe_collect(&mut self, scope: &Rc<RefCell<Env>>) {
+        if self.allocated < self.threshold {
+            return;
+        }
+        self.collect(scope);
     }
 
     fn slot_of(&self, id: usize) -> Option<Slot> {
@@ -299,6 +426,7 @@ impl Machine {
                         return Ok(Flow::Normal);
                     }
                     let inner = Env::new(Some(scope.clone()));
+                    self.maybe_collect(&inner);
                     match self.run_in(body, inner)? {
                         Flow::Break => return Ok(Flow::Normal),
                         Flow::Return(value) => return Ok(Flow::Return(value)),
@@ -315,7 +443,9 @@ impl Machine {
                 };
                 let inner = Env::new(Some(scope.clone()));
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
+                self.pinned.push(Value::List(Rc::new(RefCell::new(items.clone()))));
                 for item in items {
+                    self.maybe_collect(&inner);
                     Env::define(&inner, index, item);
                     match self.run_in(body, inner.clone())? {
                         Flow::Break => return Ok(Flow::Normal),
@@ -401,14 +531,14 @@ impl Machine {
                 for item in items {
                     values.push(self.evaluate(item, scope.clone())?);
                 }
-                Ok(Value::List(Rc::new(RefCell::new(values))))
+                Ok(self.track_list(values))
             }
             Expr::Map(entries) => {
                 let mut values = MapValue::new();
                 for (key, item) in entries {
                     values.set(key.clone(), self.evaluate(item, scope.clone())?);
                 }
-                Ok(Value::Map(Rc::new(RefCell::new(values))))
+                Ok(self.track_map(values))
             }
             Expr::Try(inner) => {
                 let value = self.evaluate(inner, scope)?;
@@ -453,7 +583,7 @@ impl Machine {
                     items.push(Value::Number(value as f64));
                     value += 1;
                 }
-                Ok(Value::List(Rc::new(RefCell::new(items))))
+                Ok(self.track_list(items))
             }
             Expr::Binary { op, left, right } => {
                 if op == "&&" {
@@ -606,9 +736,10 @@ impl Machine {
                 other => Err(format!("pop() needs a list, got a {other}")),
             },
             "keys" => match &args[0] {
-                Value::Map(entries) => Ok(Value::List(Rc::new(RefCell::new(
-                    entries.borrow().keys().into_iter().map(Value::Text).collect(),
-                )))),
+                Value::Map(entries) => {
+                    let names: Vec<Value> = entries.borrow().keys().into_iter().map(Value::Text).collect();
+                    Ok(self.track_list(names))
+                }
                 other => Err(format!("keys() needs a map, got a {other}")),
             },
             "has" => match &args[0] {
@@ -616,12 +747,14 @@ impl Machine {
                 other => Err(format!("has() needs a map, got a {other}")),
             },
             "split" => match (&args[0], &args[1]) {
-                (Value::Text(text), Value::Text(separator)) if separator.is_empty() => Ok(Value::List(Rc::new(
-                    RefCell::new(text.chars().map(|character| Value::Text(character.to_string())).collect()),
-                ))),
-                (Value::Text(text), Value::Text(separator)) => Ok(Value::List(Rc::new(RefCell::new(
-                    text.split(separator.as_str()).map(|part| Value::Text(part.to_string())).collect(),
-                )))),
+                (Value::Text(text), Value::Text(separator)) if separator.is_empty() => {
+                    let parts: Vec<Value> = text.chars().map(|character| Value::Text(character.to_string())).collect();
+                    Ok(self.track_list(parts))
+                }
+                (Value::Text(text), Value::Text(separator)) => {
+                    let parts: Vec<Value> = text.split(separator.as_str()).map(|part| Value::Text(part.to_string())).collect();
+                    Ok(self.track_list(parts))
+                }
                 _ => Err("split() needs two pieces of text".to_string()),
             },
             "join" => match (&args[0], &args[1]) {
@@ -661,7 +794,8 @@ impl Machine {
                     let items = items.borrow();
                     let start = (*from as usize).min(items.len());
                     let end = (*to as usize).min(items.len());
-                    Ok(Value::List(Rc::new(RefCell::new(items[start..end.max(start)].to_vec()))))
+                    let slice = items[start..end.max(start)].to_vec();
+                    Ok(self.track_list(slice))
                 }
                 _ => Err("slice() needs text or a list and two numbers".to_string()),
             },
@@ -673,7 +807,7 @@ impl Machine {
                         (Value::Text(a), Value::Text(b)) => a.cmp(b),
                         _ => std::cmp::Ordering::Equal,
                     });
-                    Ok(Value::List(Rc::new(RefCell::new(copy))))
+                    Ok(self.track_list(copy))
                 }
                 other => Err(format!("sort() needs a list, got a {other}")),
             },
@@ -681,7 +815,7 @@ impl Machine {
                 Value::List(items) => {
                     let mut copy = items.borrow().clone();
                     copy.reverse();
-                    Ok(Value::List(Rc::new(RefCell::new(copy))))
+                    Ok(self.track_list(copy))
                 }
                 Value::Text(text) => Ok(Value::Text(text.chars().rev().collect())),
                 other => Err(format!("reverse() needs a list or text, got a {other}")),
@@ -705,9 +839,9 @@ impl Machine {
                 (Value::Text(text), Value::Text(from), Value::Text(to)) => Ok(Value::Text(text.replace(from.as_str(), to))),
                 _ => Err("replace() needs three pieces of text".to_string()),
             },
-            "ok" => Ok(result_value(true, args[0].clone())),
+            "ok" => Ok(self.result_value(true, args[0].clone())),
             "err" => match &args[0] {
-                Value::Text(message) => Ok(result_value(false, Value::Text(message.clone()))),
+                Value::Text(message) => Ok(self.result_value(false, Value::Text(message.clone()))),
                 other => Err(format!("err() needs a message string, got a {other}")),
             },
             "is_ok" => Ok(Value::Bool(match &args[0] {
@@ -749,19 +883,31 @@ impl Machine {
                 _ => Err("error_of() needs a result".to_string()),
             },
             "parse_number" => match &args[0] {
-                Value::Number(number) => Ok(result_value(true, Value::Number(*number))),
+                Value::Number(number) => Ok(self.result_value(true, Value::Number(*number))),
                 Value::Text(text) => {
                     let clean = text.trim();
                     if clean.is_empty() {
-                        return Ok(result_value(false, Value::Text("there is no number here".to_string())));
+                        return Ok(self.result_value(false, Value::Text("there is no number here".to_string())));
                     }
                     match clean.parse::<f64>() {
-                        Ok(number) => Ok(result_value(true, Value::Number(number))),
-                        Err(_) => Ok(result_value(false, Value::Text(format!("{text:?} is not a number")))),
+                        Ok(number) => Ok(self.result_value(true, Value::Number(number))),
+                        Err(_) => Ok(self.result_value(false, Value::Text(format!("{text:?} is not a number")))),
                     }
                 }
-                other => Ok(result_value(false, Value::Text(format!("cannot read a {other} as a number")))),
+                other => Ok(self.result_value(false, Value::Text(format!("cannot read a {other} as a number")))),
             },
+            "gc" => {
+                let scope = self.globals.clone();
+                self.collect(&scope);
+                Ok(Value::Number(self.tracked.len() as f64))
+            }
+            "heap_stats" => {
+                let mut map = MapValue::new();
+                map.set("live".to_string(), Value::Number(self.tracked.len() as f64));
+                map.set("collections".to_string(), Value::Number(self.collections as f64));
+                map.set("allocated".to_string(), Value::Number(self.allocated as f64));
+                Ok(self.track_map(map))
+            }
             "clock" => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -788,11 +934,13 @@ impl Machine {
     }
 }
 
-fn result_value(ok: bool, inner: Value) -> Value {
-    let mut map = MapValue::new();
-    map.set("ok".to_string(), Value::Bool(ok));
-    map.set(if ok { "value" } else { "error" }.to_string(), inner);
-    Value::Map(Rc::new(RefCell::new(map)))
+impl Machine {
+    fn result_value(&mut self, ok: bool, inner: Value) -> Value {
+        let mut map = MapValue::new();
+        map.set("ok".to_string(), Value::Bool(ok));
+        map.set(if ok { "value" } else { "error" }.to_string(), inner);
+        self.track_map(map)
+    }
 }
 
 fn compare_pair(args: &[Value], smallest: bool) -> Result<Value, String> {
@@ -816,7 +964,7 @@ fn is_builtin(name: &str) -> bool {
         "len" | "str" | "num" | "push" | "pop" | "keys" | "has" | "split" | "join" | "upper" | "lower"
             | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt" | "slice" | "sort"
             | "reverse" | "sum" | "min" | "max" | "replace" | "clock" | "type" | "ok" | "err" | "is_ok"
-            | "is_err" | "unwrap" | "unwrap_or" | "error_of" | "parse_number"
+            | "is_err" | "unwrap" | "unwrap_or" | "error_of" | "parse_number" | "gc" | "heap_stats"
     )
 }
 
@@ -857,6 +1005,8 @@ fn builtin_name(name: &str) -> &'static str {
         "unwrap_or" => "unwrap_or",
         "error_of" => "error_of",
         "parse_number" => "parse_number",
+        "gc" => "gc",
+        "heap_stats" => "heap_stats",
         _ => "len",
     }
 }

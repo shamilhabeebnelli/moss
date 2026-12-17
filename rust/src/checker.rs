@@ -387,5 +387,7 @@ fn builtin_types() -> Vec<(&'static str, Type)> {
         ("error_of", Type::Function(vec![result_of(any())], Box::new(any()))),
         ("parse_number", Type::Function(vec![any()], Box::new(result_of(num())))),
         ("sleep", Type::Function(vec![num()], Box::new(nil()))),
+        ("gc", Type::Function(vec![], Box::new(num()))),
+        ("heap_stats", Type::Function(vec![], Box::new(map_of(num())))),
     ]
 }

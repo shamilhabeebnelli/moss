@@ -109,6 +109,7 @@ if (file) {
     const output = [];
     const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
+                                   onOutput: serve ? (line) => console.log(line) : null,
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: 500_000_000 });
     result.warnings = bytecode.warnings || [];

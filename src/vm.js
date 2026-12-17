@@ -414,6 +414,7 @@ export function createBuiltins(output, host = null, controls = null) {
 
 export function run(bytecode, options = {}) {
   const output = options.output || [];
+  const echo = options.onOutput || null;
   const maxSteps = options.maxSteps || 5_000_000;
   let constants = bytecode.constants;
   let code = bytecode.code;
@@ -629,8 +630,12 @@ export function run(bytecode, options = {}) {
         stack[stack.length - 1] = value.get("value");
         break;
       }
-      case "PRINT":
-        output.push(formatValue(pop()));
+      case "PRINT": {
+        const line = formatValue(stack.pop());
+        output.push(line);
+        if (echo) echo(line);
+        break;
+      }
         break;
       case "BUILD_LIST": {
         const items = stack.splice(stack.length - operand, operand);
