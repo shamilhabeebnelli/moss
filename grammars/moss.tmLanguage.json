@@ -1,0 +1,70 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "moss",
+  "scopeName": "source.moss",
+  "fileTypes": ["moss"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#declarations" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.number-sign.moss", "match": "#.*$" },
+        { "name": "comment.line.double-slash.moss", "match": "//.*$" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.moss",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.moss", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.moss", "match": "\\b[0-9]+(\\.[0-9]+)?\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.moss", "match": "\\b(if|else|while|for|in|return|break|continue|and|or|not)\\b" },
+        { "name": "keyword.other.moss", "match": "\\b(let|fn|module|import|export|use|as)\\b" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "entity.name.function.moss",
+          "match": "(?<=\\bfn\\s)[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "support.type.moss", "match": "\\b(any|number|string|boolean|nil|list|map|result|fn)\\b(?=\\s*[<>),\\-])" }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        { "name": "constant.language.moss", "match": "\\b(true|false|nil)\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.moss", "match": "(==|!=|<=|>=|&&|\\|\\||->|\\.\\.|[+\\-*/%<>=!?])" }
+      ]
+    }
+  }
+}
