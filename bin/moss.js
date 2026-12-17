@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
 import { format } from "../src/format.js";
 import { findTestFiles, runTests } from "../src/test-runner.js";
+import { traceSteps, profileLines } from "../src/trace.js";
 import { loadProgram, LoadError } from "../src/loader.js";
 import { loadModules, ModuleError } from "../src/modules.js";
 import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
@@ -32,7 +33,7 @@ const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init", "fmt", "check", "test"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check", "test", "trace"].includes(args[0]) ? args[0] : null;
 const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
 
 if (command === "get") {
@@ -190,6 +191,45 @@ if (command === "test") {
   }
   console.log(`${summary.passed} passed, ${summary.failed} failed`);
   process.exit(summary.failed > 0 ? 1 : 0);
+}
+
+if (command === "trace") {
+  const target = args.slice(1).find((arg) => !arg.startsWith("--") && arg.endsWith(".moss"));
+  if (!target) {
+    console.error("moss: usage: moss trace [--steps N] [--profile] [--top N] <file.moss>");
+    process.exit(2);
+  }
+  const flag = (name, fallback) => {
+    const found = args.find((arg) => arg.startsWith(`--${name}=`));
+    if (found) return Number(found.split("=")[1]);
+    const at = args.indexOf(`--${name}`);
+    if (at !== -1 && args[at + 1] && !args[at + 1].startsWith("--")) return Number(args[at + 1]);
+    return fallback;
+  };
+  try {
+    const bytecode = compileModules(loadModules(target));
+    if (args.includes("--profile")) {
+      const profile = profileLines(bytecode);
+      const top = flag("top", 10);
+      console.log(`moss: ${profile.total} steps across ${profile.lines.length} lines, ${profile.unattributed} not tied to a line`);
+      for (const entry of profile.lines.slice(0, top)) {
+        console.log(`  ${String(entry.count).padStart(8)}  line ${entry.line}`);
+      }
+      process.exit(0);
+    }
+    const limit = flag("steps", 200);
+    const trace = traceSteps(bytecode, { limit });
+    for (const [index, step] of trace.steps.entries()) {
+      console.log(`${String(index + 1).padStart(5)}  line ${String(step.line).padStart(4)}  ${step.op}`);
+    }
+    console.log(trace.stopped
+      ? `moss: stopped after ${limit} steps, the program has more to run`
+      : `moss: the program finished in ${trace.steps.length} steps`);
+    process.exit(0);
+  } catch (error) {
+    report(error);
+    process.exit(1);
+  }
 }
 
 if (file) {

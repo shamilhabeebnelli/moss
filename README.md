@@ -454,13 +454,24 @@ test("sorting a list keeps every item once", fn () {
 });
 ```
 
+`moss trace` shows what the machine actually did: one line per instruction, with the source line it came
+from, so a wrong value can be followed back to the step that made it. It stops after 200 steps unless
+told otherwise. With `--profile` it runs the whole program and reports how many steps each line cost,
+hottest first, which is how you find the loop that is doing the work.
+
+```
+moss trace examples/fizzbuzz.moss
+moss trace --steps 50 examples/fizzbuzz.moss
+moss trace --profile --top 5 examples/fizzbuzz.moss
+```
+
 `moss check` compiles a program and stops, without running it, so types, names and modules are all
 checked and the answer is a line saying it is clean or the error with its line number. That is the
 command to put in front of a commit.
 
 ## Tests
 
-183 tests, and they are the point:
+188 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -489,6 +500,9 @@ command to put in front of a commit.
 - **The test runner**: a passing file, a failing case naming both values, a failure not stopping the cases
   after it, a file with no cases reported as empty instead of passing, and `test()` outside `moss test`
   saying so rather than doing nothing.
+- **The trace**: a trace that stops at its limit and says so, a short program that finishes before it, every
+  step carrying a line and an instruction, a loop line visited more than once, and a profile whose hottest
+  line really is the most executed one.
 - **The formatter**: every `.moss` file in the repo formatted and compared as a program tree, a second
   pass changing nothing, precedence parentheses added only where they are needed, and a deliberately
   messy file coming out in the canonical layout.

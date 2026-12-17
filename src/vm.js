@@ -454,6 +454,7 @@ export function run(bytecode, options = {}) {
   const output = options.output || [];
   const echo = options.onOutput || null;
   const maxSteps = options.maxSteps || 5_000_000;
+  const onStep = options.onStep || null;
   let constants = bytecode.constants;
   let code = bytecode.code;
   let lines = bytecode.lines;
@@ -486,6 +487,7 @@ export function run(bytecode, options = {}) {
     const operand = instruction[1];
     const line = lines[pointer] || 0;
     pointer += 1;
+    if (onStep) onStep(line, op);
 
     switch (op) {
       case "CONST":
