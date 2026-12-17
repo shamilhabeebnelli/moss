@@ -22,3 +22,8 @@ jobs:
         run: node bin/moss.js examples/results.moss
       - name: run the memory example
         run: node bin/moss.js examples/memory.moss
+      - name: serve the concurrency example and check it answers
+        run: |
+          node bin/moss.js --serve examples/concurrent.moss --workers 2 &
+          sleep 2
+          curl -sf "http://localhost:8145/hello?name=ci"

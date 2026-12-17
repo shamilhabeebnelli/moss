@@ -305,6 +305,30 @@ worker, not across them. If a worker dies the pool starts a new one; the request
 fails with a 500. `sleep(milliseconds)` blocks the worker it runs on, which is what makes a slow handler
 slow.
 
+## Talking to the web
+
+`http_get(url, headers)` and `http_post(url, body, headers)` make a request over HTTPS and give back a
+result: `ok({status, body, headers})` or `err("message")`. `parse_json` turns a body into a value without
+throwing, and `env(name)` reads an environment variable so a token does not have to sit in the source.
+
+```
+let answer = http_get("https://example.com/", nil);
+if (is_ok(answer)) {
+  let reply = unwrap(answer);
+  print(reply.status);
+  print(reply.body);
+}
+```
+
+`examples/http.moss` does a GET and a POST against the live web. `lib/telegram.moss` is built on it: a
+small Telegram client with `getUpdates`, `sendMessage` and a command handler, and
+`examples/telegram_bot.moss` runs it as a long polling bot.
+
+Two things to know: the call blocks until the answer is back, which is fine inside a server because it
+only blocks that worker, and each call starts a small helper process, so there are a few tens of
+milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
+reuse, and the only timeout is the default 30 seconds.
+
 ## How it works
 
 1. `src/lexer.js` - characters to tokens, with line and column on every token, comments, escapes and
@@ -326,7 +350,9 @@ slow.
    instruction loop, where every live value is reachable from a root.
 7. `src/server.js` and `src/server-worker.js` - the worker pool behind `--serve`, and the worker that
    loads the program and runs one handler call at a time.
-8. `playground/` - the browser page. Same modules, no build step.
+8. `src/http.js` and `src/http-call.js` - the outbound HTTP client: a blocking call that hands the
+   request to a small helper process, so a synchronous language can still speak TLS.
+9. `playground/` - the browser page. Same modules, no build step.
 
 ## Read the guide
 

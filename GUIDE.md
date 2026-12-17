@@ -335,8 +335,33 @@ fn slow(req) {
 queued behind it on that worker and invisible to the others. Globals are per worker: a visit counter
 kept in a global counts visits to that worker, not to the server.
 
+## Talking to the web
+
+```
+let answer = http_get("https://example.com/", nil);
+if (is_err(answer)) {
+  print("no: " + error_of(answer));
+} else {
+  let reply = unwrap(answer);
+  print(reply.status);
+  print(reply.body);
+}
+
+let posted = http_post("https://httpbin.org/post", json_stringify({hello: "moss"}), {"content-type": "application/json"});
+```
+
+`headers` is a map; pass `nil` for none. The result holds `status`, `body` and `headers`. `parse_json(text)`
+gives a result too, so a bad body is an error rather than a crash. `env("NAME")` reads an environment
+variable and gives `nil` when it is not set.
+
+A call blocks until the answer arrives, so in a served program it blocks that worker and no other. Each
+call also starts a small helper process, which costs a few tens of milliseconds; there are no redirects,
+cookies or kept-alive connections.
+
+`lib/telegram.moss` is a full worked example: `getUpdates`, `sendMessage`, and `reply_text` for commands.
+`examples/telegram_bot.moss` runs it as a bot.
+
 ## What is not there
 
-No exceptions, no exhaustiveness checking, no async, no shared-memory threads, no outbound HTTP client
-yet, no integer type, no moving collector, no weak references. The README keeps the full list, including
-what it costs.
+No exceptions, no exhaustiveness checking, no async, no shared-memory threads, no integer type, no
+moving collector, no weak references. The README keeps the full list, including what it costs.
