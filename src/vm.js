@@ -1,3 +1,5 @@
+import { Heap } from "./heap.js";
+
 export class RuntimeError extends Error {
   constructor(message, line) {
     super(`${message} at line ${line}`);
@@ -105,10 +107,12 @@ const fromJs = (value) => {
   return value;
 };
 
-export function createBuiltins(output, host = null) {
+export function createBuiltins(output, host = null, controls = null) {
   const builtins = new Map();
+  const heap = controls ? controls.heap : null;
   const define = (name, arity, fn) => {
-    builtins.set(name, { __mossFunction: true, builtin: true, name, arity, fn });
+    const call = heap ? (args, line) => heap.track(fn(args, line)) : fn;
+    builtins.set(name, { __mossFunction: true, builtin: true, name, arity, fn: call });
   };
 
   define("len", 1, (args, line) => {
@@ -337,7 +341,18 @@ export function createBuiltins(output, host = null) {
     if (!isFunction(handler)) throw new RuntimeError("serve() needs a handler function", line);
     if (!host) throw new RuntimeError("serve() needs the moss server: run node bin/moss.js --serve yourfile.moss", line);
     host.onServe(port, handler);
+    if (controls) controls.heap.pin(handler);
     return null;
+  });
+
+  define("gc", 0, () => {
+    if (!controls) return 0;
+    return controls.heap.collect(controls.roots()).live;
+  });
+
+  define("heap_stats", 0, () => {
+    const stats = controls ? controls.heap.stats() : { live: 0, freed: 0, collections: 0, allocated: 0 };
+    return new Map([["live", stats.live], ["collections", stats.collections], ["allocated", stats.allocated]]);
   });
 
   return builtins;
@@ -351,11 +366,17 @@ export function run(bytecode, options = {}) {
   let lines = bytecode.lines;
   const stack = [];
   const globals = new Environment();
-  const builtins = createBuiltins(output, options.host || null);
-  for (const [name, fn] of builtins) globals.define(name, fn);
-
+  const heap = new Heap(options.heapThreshold || 4000);
   let environment = globals;
   let frames = [];
+  const roots = () => {
+    const out = [globals, environment, stack, constants];
+    for (const frame of frames) out.push(frame.environment, frame.constants);
+    return out;
+  };
+  const builtins = createBuiltins(output, options.host || null, { heap, roots });
+  for (const [name, fn] of builtins) globals.define(name, fn);
+
   let pointer = 0;
   let steps = 0;
 
@@ -365,6 +386,7 @@ export function run(bytecode, options = {}) {
   while (pointer < code.length) {
     steps += 1;
     if (steps > maxSteps) throw new RuntimeError("the program ran too long and was stopped", lineAt(pointer));
+    if (heap.due()) heap.collect(roots());
     const [op, operand] = code[pointer];
     const line = lineAt(pointer);
     pointer += 1;
@@ -394,7 +416,7 @@ export function run(bytecode, options = {}) {
         environment.define(constants[operand], pop());
         break;
       case "ENTER_SCOPE":
-        environment = new Environment(environment);
+        environment = heap.track(new Environment(environment));
         break;
       case "EXIT_SCOPE":
         environment = environment.parent || environment;
@@ -486,7 +508,7 @@ export function run(bytecode, options = {}) {
           stack.push(fn);
           break;
         }
-        stack.push({ ...fn, __mossFunction: true, closure: environment });
+        stack.push(heap.track({ ...fn, __mossFunction: true, closure: environment }));
         break;
       }
       case "CALL": {
@@ -555,14 +577,14 @@ export function run(bytecode, options = {}) {
         break;
       case "BUILD_LIST": {
         const items = stack.splice(stack.length - operand, operand);
-        stack.push(items);
+        stack.push(heap.track(items));
         break;
       }
       case "BUILD_MAP": {
         const entries = stack.splice(stack.length - operand * 2, operand * 2);
         const map = new Map();
         for (let index = 0; index < entries.length; index += 2) map.set(entries[index], entries[index + 1]);
-        stack.push(map);
+        stack.push(heap.track(map));
         break;
       }
       case "INDEX_GET": {

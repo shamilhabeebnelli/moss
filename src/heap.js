@@ -1,0 +1,106 @@
+const isList = (value) => Array.isArray(value);
+const isMap = (value) => value instanceof Map;
+const isEnvironment = (value) => value !== null && typeof value === "object" && value.vars instanceof Map && "parent" in value;
+const isClosure = (value) => value !== null && typeof value === "object" && value.__mossFunction === true && "closure" in value;
+
+export const isTrackable = (value) => isList(value) || isMap(value) || isEnvironment(value) || isClosure(value);
+
+const children = (value) => {
+  if (isList(value)) return value;
+  if (isMap(value)) {
+    const items = [];
+    for (const [key, item] of value) {
+      items.push(key, item);
+    }
+    return items;
+  }
+  if (isEnvironment(value)) return [value.parent, ...value.vars.values()];
+  if (isClosure(value)) return [value.closure];
+  return [];
+};
+
+const release = (value) => {
+  if (isList(value)) {
+    value.length = 0;
+    return "list";
+  }
+  if (isMap(value)) {
+    value.clear();
+    return "map";
+  }
+  if (isEnvironment(value)) {
+    value.vars.clear();
+    value.parent = null;
+    return "scope";
+  }
+  if (isClosure(value)) {
+    value.closure = null;
+    return "function";
+  }
+  return "unknown";
+};
+
+export class Heap {
+  constructor(threshold = 4000) {
+    this.threshold = threshold;
+    this.objects = new Set();
+    this.pinned = new Set();
+    this.allocated = 0;
+    this.collections = 0;
+    this.live = 0;
+  }
+
+  track(value) {
+    if (!isTrackable(value)) return value;
+    if (!this.objects.has(value)) {
+      this.objects.add(value);
+      this.allocated += 1;
+      this.live = this.objects.size;
+    }
+    return value;
+  }
+
+  pin(value) {
+    if (isTrackable(value)) this.pinned.add(value);
+    return value;
+  }
+
+  due() {
+    return this.objects.size >= this.threshold;
+  }
+
+  mark(roots) {
+    const marked = new Set();
+    const pending = [];
+    const visit = (value) => {
+      if (!isTrackable(value) || marked.has(value)) return;
+      marked.add(value);
+      pending.push(value);
+    };
+    for (const root of roots) visit(root);
+    for (const value of this.pinned) visit(value);
+    while (pending.length) {
+      const value = pending.pop();
+      for (const child of children(value)) visit(child);
+    }
+    return marked;
+  }
+
+  collect(roots) {
+    const marked = this.mark(roots);
+    let freed = 0;
+    for (const value of this.objects) {
+      if (marked.has(value)) continue;
+      release(value);
+      this.objects.delete(value);
+      freed += 1;
+    }
+    this.collections += 1;
+    this.live = this.objects.size;
+    return { live: this.objects.size, freed, collections: this.collections, allocated: this.allocated };
+  }
+
+  stats() {
+    return { live: this.objects.size, freed: 0, collections: this.collections, allocated: this.allocated };
+  }
+}
