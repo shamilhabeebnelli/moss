@@ -35,7 +35,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut machine = vm::Machine::new();
+    let base = std::path::Path::new(path)
+        .parent()
+        .map(|parent| parent.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let mut machine = vm::Machine::new(base);
     match machine.run(&program) {
         Ok(()) => {
             for line in machine.output {

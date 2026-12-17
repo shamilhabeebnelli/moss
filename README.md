@@ -329,6 +329,16 @@ only blocks that worker, and each call starts a small helper process, so there a
 milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
 reuse, and the only timeout is the default 30 seconds.
 
+## Two engines
+
+There are two implementations of the language in this repository. `src/` is the reference, in
+JavaScript, and it is the one with modules, the checker, results, the collector, the worker pool and the
+HTTP client. `rust/` is a Rust engine with its own lexer, parser and interpreter; `cargo build --release
+--manifest-path rust/Cargo.toml` builds it, and `node --test test/rust.test.js` runs the same programs
+through both and refuses to pass unless they print the same thing. The Rust engine has modules and
+imports now; it does not yet have the type checker, result values, the collector, the worker pool, HTTP or
+the Telegram client, and the parity test names what it skips.
+
 ## Speed, measured
 
 `node bench/run.js` runs the same five programs - a counting loop, recursive fib, building a list,
@@ -339,11 +349,11 @@ Numbers from a 2-core Xeon container, 17 December 2026:
 
 | task | moss on node | moss on rust | python | node |
 | --- | --- | --- | --- | --- |
-| sum_loop | 1.84s | 1.07s | 0.33s | 0.03s |
+| sum_loop | 1.89s | 1.06s | 0.32s | 0.03s |
 | fib | 0.16s | 0.03s | 0.02s | 0.02s |
-| list_push | 0.74s | 0.08s | 0.04s | 0.03s |
+| list_push | 0.72s | 0.08s | 0.03s | 0.03s |
 | string_build | 0.08s | 0.00s | 0.01s | 0.02s |
-| map_build | 0.50s | 0.10s | 0.06s | 0.07s |
+| map_build | 0.50s | 0.10s | 0.06s | 0.06s |
 
 Ruby was not installed on that machine, so it is left out; the runner prints it when it is there.
 

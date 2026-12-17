@@ -31,4 +31,8 @@ pub enum Stmt {
     Break,
     Continue,
     Block(Vec<Stmt>),
+    Import { path: String, alias: String },
+    Use { path: String },
+    Module { name: String },
+    ExportFunction { name: String, params: Vec<String>, body: Vec<Stmt> },
 }

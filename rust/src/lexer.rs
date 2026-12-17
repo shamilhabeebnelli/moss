@@ -14,9 +14,9 @@ pub struct TokenAt {
     pub line: usize,
 }
 
-const KEYWORDS: [&str; 15] = [
+const KEYWORDS: [&str; 22] = [
     "let", "fn", "if", "else", "while", "for", "in", "return", "break", "continue", "true", "false", "print",
-    "module", "import",
+    "module", "import", "export", "use", "as", "nil", "not", "and", "or",
 ];
 
 pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
@@ -105,7 +105,7 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
             continue;
         }
         let two: String = chars[index..(index + 2).min(chars.len())].iter().collect();
-        if ["==", "!=", "<=", ">=", "&&", "||", ".."].contains(&two.as_str()) {
+        if ["==", "!=", "<=", ">=", "&&", "||", "..", "->"].contains(&two.as_str()) {
             tokens.push(TokenAt { token: Token::Operator(two), line });
             index += 2;
             continue;

@@ -22,9 +22,8 @@ const runJs = (file) => {
 
 const unsupported = (path) => {
   const source = readFileSync(path, "utf8");
-  if (/^\s*(use|import|module)\s/m.test(source)) return "modules";
   if (/heap_stats|gc\(/.test(source)) return "collector";
-  if (/http_get|http_post|env\(|serve\(/.test(source)) return "host calls";
+  if (/http_get|http_post|env\(|serve\(|serve_routes\(/.test(source)) return "host calls";
   if (/\bok\(|\berr\(|\?;/.test(source)) return "results";
   return null;
 };

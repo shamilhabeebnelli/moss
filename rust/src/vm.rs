@@ -1,7 +1,10 @@
 use crate::ast::{Expr, Stmt};
+use crate::lexer;
+use crate::parser::Parser;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -141,11 +144,58 @@ enum Flow {
 pub struct Machine {
     pub output: Vec<String>,
     globals: Rc<RefCell<Env>>,
+    base: PathBuf,
+    modules: HashMap<PathBuf, Value>,
 }
 
 impl Machine {
-    pub fn new() -> Self {
-        Machine { output: Vec::new(), globals: Env::new(None) }
+    pub fn new(base: PathBuf) -> Self {
+        Machine { output: Vec::new(), globals: Env::new(None), base, modules: HashMap::new() }
+    }
+
+    fn resolve(&self, path: &str) -> PathBuf {
+        let wanted = Path::new(path);
+        if wanted.is_absolute() {
+            return wanted.to_path_buf();
+        }
+        let joined = self.base.join(wanted);
+        std::fs::canonicalize(&joined).unwrap_or(joined)
+    }
+
+    fn load_module(&mut self, path: &str) -> Result<Value, String> {
+        let resolved = self.resolve(path);
+        if let Some(module) = self.modules.get(&resolved) {
+            return Ok(module.clone());
+        }
+        let source = std::fs::read_to_string(&resolved)
+            .map_err(|error| format!("cannot read {}: {error}", resolved.display()))?;
+        let tokens = lexer::tokenize(&source)?;
+        let mut parser = Parser::new(tokens);
+        let program = parser.program()?;
+        let scope = Env::new(None);
+        let exports = Rc::new(RefCell::new(MapValue::new()));
+        self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
+        for statement in &program {
+            match statement {
+                Stmt::ExportFunction { name, params, body } => {
+                    let function = Function {
+                        name: name.clone(),
+                        params: params.clone(),
+                        body: body.clone(),
+                        closure: scope.clone(),
+                    };
+                    let value = Value::Function(Rc::new(function));
+                    Env::define(&scope, name, value.clone());
+                    exports.borrow_mut().set(name.clone(), value);
+                }
+                other => {
+                    self.execute(other, scope.clone())?;
+                }
+            }
+        }
+        let module = Value::Map(exports);
+        self.modules.insert(resolved, module.clone());
+        Ok(module)
     }
 
     pub fn run(&mut self, program: &[Stmt]) -> Result<(), String> {
@@ -241,6 +291,31 @@ impl Machine {
             Stmt::Block(statements) => {
                 let inner = Env::new(Some(scope));
                 self.run_in(statements, inner)
+            }
+            Stmt::Module { .. } => Ok(Flow::Normal),
+            Stmt::ExportFunction { name, params, body } => {
+                let function = Function {
+                    name: name.clone(),
+                    params: params.clone(),
+                    body: body.clone(),
+                    closure: scope.clone(),
+                };
+                Env::define(&scope, name, Value::Function(Rc::new(function)));
+                Ok(Flow::Normal)
+            }
+            Stmt::Import { path, alias } => {
+                let module = self.load_module(path)?;
+                Env::define(&scope, alias, module);
+                Ok(Flow::Normal)
+            }
+            Stmt::Use { path } => {
+                let resolved = self.resolve(path);
+                let source = std::fs::read_to_string(&resolved)
+                    .map_err(|error| format!("cannot read {}: {error}", resolved.display()))?;
+                let tokens = lexer::tokenize(&source)?;
+                let mut parser = Parser::new(tokens);
+                let program = parser.program()?;
+                self.run_in(&program, scope)
             }
         }
     }
@@ -452,6 +527,9 @@ impl Machine {
                 other => Err(format!("has() needs a map, got a {other}")),
             },
             "split" => match (&args[0], &args[1]) {
+                (Value::Text(text), Value::Text(separator)) if separator.is_empty() => Ok(Value::List(Rc::new(
+                    RefCell::new(text.chars().map(|character| Value::Text(character.to_string())).collect()),
+                ))),
                 (Value::Text(text), Value::Text(separator)) => Ok(Value::List(Rc::new(RefCell::new(
                     text.split(separator.as_str()).map(|part| Value::Text(part.to_string())).collect(),
                 )))),
@@ -483,6 +561,77 @@ impl Machine {
                 )),
                 _ => Err("contains() needs text or a list".to_string()),
             },
+            "slice" => match (&args[0], &args[1], &args[2]) {
+                (Value::Text(text), Value::Number(from), Value::Number(to)) => {
+                    let characters: Vec<char> = text.chars().collect();
+                    let start = (*from as usize).min(characters.len());
+                    let end = (*to as usize).min(characters.len());
+                    Ok(Value::Text(characters[start..end.max(start)].iter().collect()))
+                }
+                (Value::List(items), Value::Number(from), Value::Number(to)) => {
+                    let items = items.borrow();
+                    let start = (*from as usize).min(items.len());
+                    let end = (*to as usize).min(items.len());
+                    Ok(Value::List(Rc::new(RefCell::new(items[start..end.max(start)].to_vec()))))
+                }
+                _ => Err("slice() needs text or a list and two numbers".to_string()),
+            },
+            "sort" => match &args[0] {
+                Value::List(items) => {
+                    let mut copy = items.borrow().clone();
+                    copy.sort_by(|left, right| match (left, right) {
+                        (Value::Number(a), Value::Number(b)) => a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal),
+                        (Value::Text(a), Value::Text(b)) => a.cmp(b),
+                        _ => std::cmp::Ordering::Equal,
+                    });
+                    Ok(Value::List(Rc::new(RefCell::new(copy))))
+                }
+                other => Err(format!("sort() needs a list, got a {other}")),
+            },
+            "reverse" => match &args[0] {
+                Value::List(items) => {
+                    let mut copy = items.borrow().clone();
+                    copy.reverse();
+                    Ok(Value::List(Rc::new(RefCell::new(copy))))
+                }
+                Value::Text(text) => Ok(Value::Text(text.chars().rev().collect())),
+                other => Err(format!("reverse() needs a list or text, got a {other}")),
+            },
+            "sum" => match &args[0] {
+                Value::List(items) => {
+                    let mut total = 0.0;
+                    for item in items.borrow().iter() {
+                        match item {
+                            Value::Number(number) => total += number,
+                            other => return Err(format!("sum() needs numbers, found a {other}")),
+                        }
+                    }
+                    Ok(Value::Number(total))
+                }
+                other => Err(format!("sum() needs a list, got a {other}")),
+            },
+            "min" => compare_pair(&args, true),
+            "max" => compare_pair(&args, false),
+            "replace" => match (&args[0], &args[1], &args[2]) {
+                (Value::Text(text), Value::Text(from), Value::Text(to)) => Ok(Value::Text(text.replace(from.as_str(), to))),
+                _ => Err("replace() needs three pieces of text".to_string()),
+            },
+            "clock" => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|elapsed| elapsed.as_secs_f64())
+                    .unwrap_or(0.0);
+                Ok(Value::Number(now))
+            }
+            "type" => Ok(Value::Text(match &args[0] {
+                Value::Nil => "nil".to_string(),
+                Value::Number(_) => "number".to_string(),
+                Value::Text(_) => "string".to_string(),
+                Value::Bool(_) => "boolean".to_string(),
+                Value::List(_) => "list".to_string(),
+                Value::Map(_) => "map".to_string(),
+                Value::Function(_) | Value::Builtin(_) => "function".to_string(),
+            })),
             "abs" => number_builtin(&args[0], f64::abs),
             "floor" => number_builtin(&args[0], f64::floor),
             "ceil" => number_builtin(&args[0], f64::ceil),
@@ -491,6 +640,14 @@ impl Machine {
             other => Err(format!("moss-rs does not know {other} yet")),
         }
     }
+}
+
+fn compare_pair(args: &[Value], smallest: bool) -> Result<Value, String> {
+    let (left, right) = match (&args[0], &args[1]) {
+        (Value::Number(a), Value::Number(b)) => (*a, *b),
+        _ => return Err("this needs two numbers".to_string()),
+    };
+    Ok(Value::Number(if smallest { left.min(right) } else { left.max(right) }))
 }
 
 fn number_builtin(value: &Value, work: fn(f64) -> f64) -> Result<Value, String> {
@@ -504,7 +661,8 @@ fn is_builtin(name: &str) -> bool {
     matches!(
         name,
         "len" | "str" | "num" | "push" | "pop" | "keys" | "has" | "split" | "join" | "upper" | "lower"
-            | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt"
+            | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt" | "slice" | "sort"
+            | "reverse" | "sum" | "min" | "max" | "replace" | "clock" | "type"
     )
 }
 
@@ -528,6 +686,15 @@ fn builtin_name(name: &str) -> &'static str {
         "ceil" => "ceil",
         "round" => "round",
         "sqrt" => "sqrt",
+        "slice" => "slice",
+        "sort" => "sort",
+        "reverse" => "reverse",
+        "sum" => "sum",
+        "min" => "min",
+        "max" => "max",
+        "replace" => "replace",
+        "clock" => "clock",
+        "type" => "type",
         _ => "len",
     }
 }

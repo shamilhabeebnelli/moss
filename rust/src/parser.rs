@@ -46,6 +46,52 @@ impl Parser {
         Err(format!("expected {text} at line {}", self.line()))
     }
 
+    fn skip_type(&mut self) -> PResult<()> {
+        if self.check_keyword("fn") {
+            self.advance();
+            return self.skip_type();
+        }
+        if self.check_operator("(") {
+            self.advance();
+            while !self.check_operator(")") {
+                self.skip_type()?;
+                if self.check_operator(",") {
+                    self.advance();
+                }
+            }
+            self.expect_operator(")")?;
+            if self.check_operator("->") {
+                self.advance();
+                self.skip_type()?;
+            }
+            return Ok(());
+        }
+        match self.peek().clone() {
+            Token::Name(_) => {
+                self.advance();
+                if self.check_operator("<") {
+                    let mut depth = 0;
+                    while !matches!(self.peek(), Token::End) {
+                        if self.check_operator("<") {
+                            depth += 1;
+                        }
+                        if self.check_operator(">") {
+                            depth -= 1;
+                            self.advance();
+                            if depth == 0 {
+                                return Ok(());
+                            }
+                            continue;
+                        }
+                        self.advance();
+                    }
+                }
+                Ok(())
+            }
+            other => Err(format!("expected a type and found {other:?} at line {}", self.line())),
+        }
+    }
+
     fn take_name(&mut self) -> PResult<String> {
         match self.peek().clone() {
             Token::Name(name) => {
@@ -81,6 +127,10 @@ impl Parser {
         if self.check_keyword("let") {
             self.advance();
             let name = self.take_name()?;
+            if self.check_operator(":") {
+                self.advance();
+                self.skip_type()?;
+            }
             let mut value = None;
             if self.check_operator("=") {
                 self.advance();
@@ -89,6 +139,11 @@ impl Parser {
             self.expect_operator(";")?;
             return Ok(Stmt::Let { name, value });
         }
+        let mut exported = false;
+        if self.check_keyword("export") {
+            self.advance();
+            exported = true;
+        }
         if self.check_keyword("fn") {
             self.advance();
             let name = self.take_name()?;
@@ -96,13 +151,56 @@ impl Parser {
             let mut params = Vec::new();
             while !self.check_operator(")") {
                 params.push(self.take_name()?);
+                if self.check_operator(":") {
+                    self.advance();
+                    self.skip_type()?;
+                }
                 if self.check_operator(",") {
                     self.advance();
                 }
             }
             self.expect_operator(")")?;
+            if self.check_operator("->") {
+                self.advance();
+                self.skip_type()?;
+            }
             let body = self.block()?;
+            if exported {
+                return Ok(Stmt::ExportFunction { name, params, body });
+            }
             return Ok(Stmt::Function { name, params, body });
+        }
+        if exported {
+            return Err(format!("export must come before fn at line {}", self.line()));
+        }
+        if self.check_keyword("module") {
+            self.advance();
+            let name = self.take_name()?;
+            self.expect_operator(";")?;
+            return Ok(Stmt::Module { name });
+        }
+        if self.check_keyword("import") {
+            self.advance();
+            let path = match self.advance() {
+                Token::Text(text) => text,
+                other => return Err(format!("import needs a path, found {other:?}")),
+            };
+            if !self.check_keyword("as") {
+                return Err(format!("import needs 'as' at line {}", self.line()));
+            }
+            self.advance();
+            let alias = self.take_name()?;
+            self.expect_operator(";")?;
+            return Ok(Stmt::Import { path, alias });
+        }
+        if self.check_keyword("use") {
+            self.advance();
+            let path = match self.advance() {
+                Token::Text(text) => text,
+                other => return Err(format!("use needs a path, found {other:?}")),
+            };
+            self.expect_operator(";")?;
+            return Ok(Stmt::Use { path });
         }
         if self.check_keyword("print") {
             self.advance();
@@ -226,7 +324,7 @@ impl Parser {
 
     fn or(&mut self) -> PResult<Expr> {
         let mut left = self.and()?;
-        while self.check_operator("||") {
+        while self.check_operator("||") || self.check_keyword("or") {
             self.advance();
             let right = self.and()?;
             left = Expr::Binary { op: "||".into(), left: Box::new(left), right: Box::new(right) };
@@ -236,7 +334,7 @@ impl Parser {
 
     fn and(&mut self) -> PResult<Expr> {
         let mut left = self.equality()?;
-        while self.check_operator("&&") {
+        while self.check_operator("&&") || self.check_keyword("and") {
             self.advance();
             let right = self.equality()?;
             left = Expr::Binary { op: "&&".into(), left: Box::new(left), right: Box::new(right) };
@@ -261,6 +359,11 @@ impl Parser {
     }
 
     fn unary(&mut self) -> PResult<Expr> {
+        if self.check_keyword("not") {
+            self.advance();
+            let value = self.unary()?;
+            return Ok(Expr::Unary { op: "!".into(), value: Box::new(value) });
+        }
         if self.check_operator("!") || self.check_operator("-") {
             let op = match self.advance() {
                 Token::Operator(text) => text,
@@ -322,6 +425,10 @@ impl Parser {
             Token::Keyword(word) if word == "false" => {
                 self.advance();
                 Ok(Expr::Bool(false))
+            }
+            Token::Keyword(word) if word == "nil" => {
+                self.advance();
+                Ok(Expr::Nil)
             }
             Token::Name(name) => {
                 self.advance();
