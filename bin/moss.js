@@ -8,7 +8,7 @@ import { loadModules, ModuleError } from "../src/modules.js";
 import { getDependencies, readManifest, writeManifest, PackageError, MANIFEST } from "../src/packages.js";
 import { compile, compileModules } from "../src/compiler.js";
 import { run } from "../src/vm.js";
-import { callFunction } from "../src/vm.js";
+import { WorkerPool, poolSize } from "../src/server.js";
 import { ParseError } from "../src/parser.js";
 import { CheckError } from "../src/checker.js";
 import { CompileError } from "../src/compiler.js";
@@ -27,6 +27,8 @@ const report = (error) => {
 
 const args = process.argv.slice(2);
 const serve = args.includes("--serve");
+const workersFlag = args.find((arg) => arg.startsWith("--workers="));
+const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
 const command = ["get", "init"].includes(args[0]) ? args[0] : null;
 const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
 
@@ -66,8 +68,10 @@ const toValue = (value) => {
   return value;
 };
 
-const startServers = (pending, output) => {
-  for (const { port, handler } of pending) {
+const startServers = async (pending, file, output) => {
+  const pool = new WorkerPool({ file, size: poolSize(workers) });
+  await pool.start();
+  for (const { port } of pending) {
     const server = createServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -84,20 +88,17 @@ const startServers = (pending, output) => {
         ["body", body],
       ]);
       try {
-        const reply = callFunction(handler, [message], { output, host: { onServe() {} }, maxSteps: 20_000_000 });
-        const status = reply instanceof Map && reply.has("status") ? Number(reply.get("status")) : 200;
-        const text = reply instanceof Map && reply.has("body") ? String(reply.get("body")) : "";
-        const type = reply instanceof Map && reply.has("type") ? String(reply.get("type")) : "text/html; charset=utf-8";
-        const headers = { "content-type": type };
-        if (reply instanceof Map && reply.has("location")) headers.location = String(reply.get("location"));
-        response.writeHead(status, headers);
-        response.end(text);
+        const reply = await pool.dispatch(port, message);
+        const outgoing = { "content-type": reply.type };
+        if (reply.location) outgoing.location = reply.location;
+        response.writeHead(reply.status, outgoing);
+        response.end(reply.body);
       } catch (error) {
         response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
         response.end(`moss: ${error.message}`);
       }
     });
-    server.listen(port, () => console.log(`moss: listening on http://localhost:${port}`));
+    server.listen(port, () => console.log(`moss: listening on http://localhost:${port} with ${pool.size} worker(s)`));
   }
 };
 
@@ -116,7 +117,7 @@ if (file) {
         console.error("moss: this program never called serve(), so there is nothing to listen on");
         process.exit(1);
       }
-      startServers(pending, output);
+      await startServers(pending, file, output);
     }
   } catch (error) {
     report(error);

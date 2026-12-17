@@ -1,0 +1,8 @@
+fn handle(req) {
+  if (req.path == "/boom") {
+    return num("not a number");
+  }
+  return text("fine");
+}
+
+serve(8200, handle);

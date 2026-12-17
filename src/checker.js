@@ -31,6 +31,7 @@ const BUILTIN_TYPES = new Map([
   ["unwrap", "fn(result<any>) -> any"], ["unwrap_or", "fn(result<any>, any) -> any"],
   ["error_of", "fn(result<any>) -> any"],
   ["parse_number", "fn(any) -> result<number>"],
+  ["sleep", "fn(number) -> nil"],
   ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
 ]);
 

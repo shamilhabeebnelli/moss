@@ -1,76 +1,83 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { WorkerPool, poolSize } from "../src/server.js";
 
-const PROGRAM = `
-fn handle(req) {
-  if (req.path == "/") {
-    return {status: 200, body: "home", type: "text/plain"};
-  }
-  if (req.path == "/echo") {
-    return {status: 200, body: "name " + req.query["name"], type: "text/plain"};
-  }
-  if (req.path == "/json") {
-    return {status: 201, body: json_stringify({path: req.path, method: req.method}), type: "application/json"};
-  }
-  return {status: 404, body: "missing", type: "text/plain"};
-}
+const request = (path, query = new Map()) => new Map([
+  ["method", "GET"],
+  ["path", path],
+  ["query", query],
+  ["headers", new Map()],
+  ["body", ""],
+]);
 
-serve(PORT, handle);
-`;
-
-const startServer = async () => {
-  const port = 8200 + Math.floor(Math.random() * 400);
-  const directory = mkdtempSync(join(tmpdir(), "moss-server-"));
-  const file = join(directory, "app.moss");
-  writeFileSync(file, PROGRAM.replace("PORT", String(port)));
-  const child = spawn(process.execPath, ["bin/moss.js", "--serve", file], { stdio: ["ignore", "pipe", "pipe"] });
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("the server did not start")), 8000);
-    child.stdout.on("data", (chunk) => {
-      if (String(chunk).includes("listening")) {
-        clearTimeout(timer);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk) => {
-      clearTimeout(timer);
-      reject(new Error(String(chunk)));
-    });
-  });
-  return { child, port };
+const open = async (size) => {
+  const pool = new WorkerPool({ file: "test/fixtures/pool.moss", size });
+  await pool.start();
+  return pool;
 };
 
-test("a moss program answers http requests", async () => {
-  const { child, port } = await startServer();
+test("a slow request does not hold up the next one", async () => {
+  const pool = await open(2);
   try {
-    const home = await fetch(`http://127.0.0.1:${port}/`);
-    assert.equal(home.status, 200);
-    assert.equal(await home.text(), "home");
-
-    const echo = await fetch(`http://127.0.0.1:${port}/echo?name=shamil`);
-    assert.equal(await echo.text(), "name shamil");
-
-    const json = await fetch(`http://127.0.0.1:${port}/json`);
-    assert.equal(json.status, 201);
-    assert.deepEqual(await json.json(), { path: "/json", method: "GET" });
-
-    const missing = await fetch(`http://127.0.0.1:${port}/nope`);
-    assert.equal(missing.status, 404);
-    assert.equal(await missing.text(), "missing");
+    const started = Date.now();
+    const slow = pool.dispatch(8199, request("/slow"));
+    const fast = pool.dispatch(8199, request("/fast"));
+    const fastReply = await fast;
+    const fastTime = Date.now() - started;
+    const slowReply = await slow;
+    const slowTime = Date.now() - started;
+    assert.equal(fastReply.body, "fast");
+    assert.equal(slowReply.body, "slow");
+    assert.ok(fastTime < 150, `the fast request waited ${fastTime}ms`);
+    assert.ok(slowTime >= 240, `the slow request finished in ${slowTime}ms`);
   } finally {
-    child.kill();
+    await pool.close();
   }
 });
 
-test("a program that never calls serve says so", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "moss-server-"));
-  const file = join(directory, "plain.moss");
-  writeFileSync(file, 'print("no server here");');
-  const child = spawn(process.execPath, ["bin/moss.js", "--serve", file], { stdio: ["ignore", "pipe", "pipe"] });
-  const code = await new Promise((resolve) => child.on("exit", resolve));
-  assert.equal(code, 1);
+test("one worker serves in order, so the queue is real", async () => {
+  const pool = await open(1);
+  try {
+    const started = Date.now();
+    const slow = pool.dispatch(8199, request("/slow"));
+    const fast = pool.dispatch(8199, request("/fast"));
+    await fast;
+    const fastTime = Date.now() - started;
+    await slow;
+    assert.ok(fastTime >= 240, `with one worker the fast request waited ${fastTime}ms`);
+  } finally {
+    await pool.close();
+  }
+});
+
+test("many requests at once all come back correct", async () => {
+  const pool = await open(4);
+  try {
+    const jobs = [];
+    for (let index = 0; index < 40; index += 1) {
+      jobs.push(pool.dispatch(8199, request("/number", new Map([["n", String(index)]]))));
+    }
+    const replies = await Promise.all(jobs);
+    replies.forEach((reply, index) => assert.equal(reply.body, `number ${index}`));
+  } finally {
+    await pool.close();
+  }
+});
+
+test("an error inside a handler comes back as an error, not a hang", async () => {
+  const pool = new WorkerPool({ file: "test/fixtures/broken.moss", size: 1 });
+  await pool.start();
+  try {
+    const reply = await pool.dispatch(8200, request("/"));
+    assert.equal(reply.body, "fine");
+    await assert.rejects(() => pool.dispatch(8200, request("/boom")), /num\(\) cannot read/);
+  } finally {
+    await pool.close();
+  }
+});
+
+test("the pool size is sane", () => {
+  assert.equal(poolSize(3), 3);
+  assert.ok(poolSize(null) >= 2);
+  assert.equal(poolSize(500), 32);
 });

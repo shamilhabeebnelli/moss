@@ -1,0 +1,12 @@
+fn handle(req) {
+  if (req.path == "/slow") {
+    sleep(250);
+    return text("slow");
+  }
+  if (req.path == "/number") {
+    return text("number " + str(req.query.n));
+  }
+  return text("fast");
+}
+
+serve(8199, handle);

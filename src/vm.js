@@ -133,6 +133,13 @@ export function createBuiltins(output, host = null, controls = null) {
     }
     throw new RuntimeError(`num() cannot convert a ${typeName(value)}`, line);
   });
+  define("sleep", 1, (args, line) => {
+    const milliseconds = args[0];
+    if (!isNumber(milliseconds) || milliseconds < 0) throw new RuntimeError("sleep() needs a number of milliseconds", line);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+    return null;
+  });
+
   define("parse_number", 1, (args, line) => {
     const value = args[0];
     if (isNumber(value)) return new Map([["ok", true], ["value", value]]);
