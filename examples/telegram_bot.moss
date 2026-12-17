@@ -8,7 +8,7 @@ if (token == nil) {
   let offset = 0;
   let failures = 0;
   while (true) {
-    let round = telegram.poll_once(token, offset, 20);
+    let round = telegram.poll_once(token, offset, 0);
     if (is_err(round)) {
       failures = failures + 1;
       print("poll failed: " + error_of(round));
@@ -20,6 +20,9 @@ if (token == nil) {
     } else {
       failures = 0;
       offset = unwrap(round).offset;
+      if (unwrap(round).seen == 0) {
+        sleep(1500);
+      }
     }
   }
 }
