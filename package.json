@@ -1,7 +1,7 @@
 {
   "name": "moss-lang",
   "version": "0.1.0",
-  "description": "A small programming language with a bytecode compiler and a stack VM",
+  "description": "A programming language with modules, a type checker, results, its own collector, a bytecode VM and a Rust engine",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "author": "Shamil Habeeb Nelli <shamilhabeeb5@gmail.com>",

@@ -1,9 +1,14 @@
 # moss
 
-A small programming language with its own lexer, parser, bytecode compiler and stack virtual machine.
+A programming language with its own lexer, parser, bytecode compiler, stack virtual machine, module
+system, static type checker, result values, collector and HTTP client, and a second engine written in
+Rust. It is not a wrapper around another language and it is not an interpreter walking the syntax tree:
+source becomes instructions, the instructions run on a stack machine, and errors carry the line they came
+from.
 
-It is not a wrapper around another language and it is not an interpreter walking the syntax tree. Source
-becomes instructions, the instructions run on a stack machine, and errors carry the line they came from.
+Two engines, one language. `src/` is the reference implementation and the one with every feature above;
+`rust/` is a Rust engine that runs the same programs and prints the same output, and it is the fast one.
+A test runs both and refuses to pass unless they agree.
 
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
@@ -125,7 +130,7 @@ print(lists.unique([1, 1, 2]));
 - Importing the same module twice shares one copy, so its state is shared.
 - Circular imports and two modules with the same name are refused with a message that says which.
 
-`use "file.moss";` still works as textual inclusion for small helpers, but modules are the way to write a
+`use "file.moss";` still works as textual inclusion for tiny helpers, but modules are the way to write a
 library.
 
 ## Packages
@@ -240,7 +245,7 @@ line. A result is only typed where the code annotates it, so an unannotated func
 
 ## A web program
 
-`examples/webapp.moss` is a small site: routes, a layout function, a counter, JSON at `/api`, and a 404.
+`examples/webapp.moss` is a working site: routes, a layout function, a counter, JSON at `/api`, and a 404.
 
 ```
 fn handle(req) {
@@ -321,11 +326,11 @@ if (is_ok(answer)) {
 ```
 
 `examples/http.moss` does a GET and a POST against the live web. `lib/telegram.moss` is built on it: a
-small Telegram client with `getUpdates`, `sendMessage` and a command handler, and
+Telegram client with `getUpdates`, `sendMessage` and a command handler, and
 `examples/telegram_bot.moss` runs it as a long polling bot.
 
 Two things to know: the call blocks until the answer is back, which is fine inside a server because it
-only blocks that worker, and each call starts a small helper process, so there are a few tens of
+only blocks that worker, and each call starts a helper process, so there are a few tens of
 milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
 reuse, and the only timeout is the default 30 seconds.
 
@@ -391,7 +396,7 @@ and a per-step method call; a numeric opcode table was tried and removed for bei
 7. `src/server.js` and `src/server-worker.js` - the worker pool behind `--serve`, and the worker that
    loads the program and runs one handler call at a time.
 8. `src/http.js` and `src/http-call.js` - the outbound HTTP client: a blocking call that hands the
-   request to a small helper process, so a synchronous language can still speak TLS.
+   request to a helper process, so a synchronous language can still speak TLS.
 9. `playground/` - the browser page. Same modules, no build step.
 
 ## Read the guide
@@ -464,7 +469,7 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
 - **Packages have no transitive dependencies.** `moss get` fetches what the top-level `moss.json` names
   and stops: if a package depends on another package, nothing installs it. There are no version ranges
   either, only an exact ref, and no registry beyond GitHub itself.
-- **`use` is still textual inclusion.** It is kept for small helpers and because existing examples use
+- **`use` is still textual inclusion.** It is kept for tiny helpers and because existing examples use
   it; modules are the real answer.
 - **No separate compilation.** Every module is re-linked and re-compiled on each run, and the linker
   works by renaming module-level names, which is honest but not what a production compiler would do.

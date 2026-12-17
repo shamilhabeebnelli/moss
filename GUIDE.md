@@ -1,6 +1,6 @@
 # The moss guide
 
-moss is a small language you can learn in an afternoon and read in a sitting. This guide covers the
+moss is a language you can learn in an afternoon and read in a sitting. This guide covers the
 language, the standard library, the libraries that ship with it, and the web framework.
 
 ## Running a program
@@ -192,7 +192,7 @@ print(slug.slugify("Hello, World!"));
 ## Older libraries, still supported
 
 `use "lib/text.moss";` pastes a file in at compile time, once, with paths relative to the file that asked
-for it. It is kept for small helpers; modules are the way to write a library now.
+for it. It is kept for tiny helpers; modules are the way to write a library now.
 
 ```
 use "lib/text.moss";
