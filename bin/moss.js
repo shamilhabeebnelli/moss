@@ -48,12 +48,12 @@ if (command === "get") {
 if (command === "init") {
   const name = args[1] || "app";
   try {
-    readManifest(".");
-    console.error(`moss: ${MANIFEST} already exists`);
+    await readManifest(".");
+    console.error("moss: a manifest already exists here");
     process.exit(1);
   } catch {
     writeManifest({ name, version: "0.1.0", dependencies: {} });
-    console.log(`moss: wrote ${MANIFEST} for ${name}`);
+    console.log(`moss: wrote moss.manifest.moss for ${name}`);
     process.exit(0);
   }
 }

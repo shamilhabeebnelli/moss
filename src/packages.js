@@ -11,12 +11,19 @@ export class PackageError extends Error {
 }
 
 export const MANIFEST = "moss.json";
+export const NATIVE_MANIFEST = "moss.manifest.moss";
 export const LOCKFILE = "moss.lock";
 export const MODULES_DIR = "moss_modules";
 
-export function readManifest(root = ".") {
+export async function readManifest(root = ".") {
+  const native = join(root, NATIVE_MANIFEST);
+  if (existsSync(native)) {
+    const manifest = await readNativeManifest(native);
+    manifest.dependencies = manifest.dependencies || {};
+    return manifest;
+  }
   const path = join(root, MANIFEST);
-  if (!existsSync(path)) throw new PackageError(`no ${MANIFEST} here: run moss init to make one`);
+  if (!existsSync(path)) throw new PackageError(`no ${NATIVE_MANIFEST} or ${MANIFEST} here: run moss init to make one`);
   let manifest;
   try {
     manifest = JSON.parse(readFileSync(path, "utf8"));
@@ -27,8 +34,43 @@ export function readManifest(root = ".") {
   return manifest;
 }
 
+async function readNativeManifest(path) {
+  const [{ compile }, { run }] = await Promise.all([import("./compiler.js"), import("./vm.js")]);
+  const source = readFileSync(path, "utf8");
+  let result;
+  try {
+    result = run(compile(source), {});
+  } catch (error) {
+    throw new PackageError(`${NATIVE_MANIFEST} did not run: ${error.message}`);
+  }
+  const value = result.globals.get("project", 0);
+  if (!(value instanceof Map)) throw new PackageError(`${NATIVE_MANIFEST} should set a map called project, with name, version and dependencies`);
+  const manifest = {};
+  for (const [key, item] of value) {
+    if (key === "dependencies") {
+      if (!(item instanceof Map)) throw new PackageError(`${NATIVE_MANIFEST}: dependencies should be a map of owner/repo to ref`);
+      manifest.dependencies = {};
+      for (const [name, ref] of item) manifest.dependencies[String(name)] = String(ref);
+    } else {
+      manifest[String(key)] = item;
+    }
+  }
+  return manifest;
+}
+
 export function writeManifest(manifest, root = ".") {
-  writeFileSync(join(root, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  const dependencies = manifest.dependencies || {};
+  const entries = Object.entries(dependencies)
+    .map(([name, ref]) => `    "${name}": "${ref}"`)
+    .join(",\n");
+  const body = entries.length ? `{\n${entries}\n  }` : "{}";
+  const source = `let project = {
+  name: "${manifest.name}",
+  version: "${manifest.version}",
+  dependencies: ${body}
+};
+`;
+  writeFileSync(join(root, NATIVE_MANIFEST), source);
 }
 
 const octal = (buffer, start, length) => {
@@ -82,7 +124,7 @@ export function unpack(tarball, destination) {
 }
 
 export async function getDependencies(root = ".", options = {}) {
-  const manifest = readManifest(root);
+  const manifest = await readManifest(root);
   const log = options.log || (() => {});
   const lock = { dependencies: {} };
   const results = [];

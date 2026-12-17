@@ -72,7 +72,24 @@ test("package import paths resolve inside moss_modules", () => {
   assert.throws(() => resolvePackageImport("pkg:short", directory), PackageError);
 });
 
-test("a missing manifest says how to make one", () => {
+test("a missing manifest says how to make one", async () => {
   const directory = mkdtempSync(join(tmpdir(), "moss-pkg-"));
-  assert.throws(() => readManifest(directory), /run moss init/);
+  await assert.rejects(() => readManifest(directory), /run moss init/);
+});
+
+test("a manifest written in moss is read like the json one", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "moss-native-"));
+  writeFileSync(join(directory, "moss.manifest.moss"), `
+let project = {
+  name: "demo",
+  version: "0.2.0",
+  dependencies: {
+    "someone/thing": "v1.2.3"
+  }
+};
+`);
+  const manifest = await readManifest(directory);
+  assert.equal(manifest.name, "demo");
+  assert.equal(manifest.version, "0.2.0");
+  assert.deepEqual(manifest.dependencies, { "someone/thing": "v1.2.3" });
 });

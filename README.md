@@ -135,20 +135,25 @@ library.
 
 ## Packages
 
-A project has a `moss.json`:
+A project is configured in a moss file. `moss init` writes `moss.manifest.moss`, which sets one map:
 
 ```
-moss init myapp
-```
-
-```json
-{
-  "name": "myapp",
-  "version": "0.1.0",
-  "dependencies": {
+let project = {
+  name: "app",
+  version: "0.1.0",
+  dependencies: {
     "shamilhabeebnelli/moss-text-kit": "v1.0.0"
   }
-}
+};
+```
+
+A plain `moss.json` is still read if there is no moss manifest, so projects made before this keep
+working.
+
+`moss init myapp` writes that file for you. Then:
+
+```
+moss get
 ```
 
 `moss get` downloads each dependency from GitHub at that tag, unpacks it into `moss_modules/owner/repo/`,
