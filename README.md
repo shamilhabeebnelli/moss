@@ -66,12 +66,16 @@ Built in: `len`, `str`, `num`, `type`, `push`, `pop`, `keys`, `has`, `split`, `j
 2. `src/parser.js` - tokens to a syntax tree with precedence climbing for binary operators, right
    associative assignment, and statements for `let`, `fn`, `if`, `while`, `for`, `return`, `break`,
    `continue`.
-3. `src/compiler.js` - syntax tree to bytecode. Control flow becomes jumps, `for` loops are compiled to
+3. `src/checker.js` - reads the whole program before anything runs and refuses the mistakes that can be
+   found without running it: a name that does not exist, a call with the wrong number of arguments, a
+   `return` outside a function. It also warns when a function never returns a value, since that silently
+   becomes nil at the call site.
+4. `src/compiler.js` - syntax tree to bytecode. Control flow becomes jumps, `for` loops are compiled to
    a counted loop over hidden variables, `and`/`or` short circuit with jumps, and every instruction
    carries the line it came from.
-4. `src/vm.js` - a stack machine with call frames, lexical environments and closures. It has a step
+5. `src/vm.js` - a stack machine with call frames, lexical environments and closures. It has a step
    limit so a runaway program stops instead of freezing the page.
-5. `playground/` - the browser page. Same modules, no build step.
+6. `playground/` - the browser page. Same modules, no build step.
 
 ## Run it
 
@@ -83,7 +87,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-37 tests, and they are the point:
+40 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -91,8 +95,11 @@ node bin/moss.js            # repl
 - **Lexer**: tokens, escapes, comments, line counting, and a bad character failing with line and column.
 - **Parser**: precedence, right-associative assignment, lists, maps, member and index assignment, and
   missing punctuation failing with the line it happened on.
-- **Errors**: a runtime type error names the line, an undefined name is an error rather than silence, a
-  parse error names the line, calling a number fails with a message a person can read.
+- **Checking before running**: an undefined name, a wrong argument count and a `return` outside a
+  function are all refused before the program starts, each naming its line, and a function that never
+  returns a value produces a warning instead of a surprise nil.
+- **Errors**: a runtime type error names the line, a parse error names the line, calling a number fails
+  with a message a person can read.
 
 Two bugs the tests caught, worth naming because they are the kind that hide:
 
@@ -105,7 +112,10 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
 - **Name lookup walks the environment chain at runtime.** A real compiler resolves each name to a slot
   at compile time; this one looks the name up through parent scopes on every access. Correct, and
   slower than it needs to be.
-- **No type checking.** A typo in a name is a runtime error at the line it happens, not a compile error.
+- **The checking pass is not a type system.** It catches names that do not exist, wrong argument counts
+  for calls it can see the function for, and `return` in the wrong place. It does not know that a
+  variable holds a number in one branch and a string in another, and a call through a variable holding a
+  function is not arity checked.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
 - **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
 - **No modules or imports.** One file per program, plus the builtins.

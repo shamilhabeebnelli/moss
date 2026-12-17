@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runSource } from "../src/moss.js";
+import { runSource, evaluate } from "../src/moss.js";
 import { ParseError } from "../src/parser.js";
 import { RuntimeError } from "../src/vm.js";
 import { LexError } from "../src/lexer.js";
+import { CheckError } from "../src/checker.js";
 
 const programs = [
   ["arithmetic", "print(2 + 3 * 4); print(10 % 3); print(2 * (3 + 4));", "14\n1\n14"],
@@ -42,8 +43,30 @@ test("a runtime error names the line", () => {
   });
 });
 
-test("an undefined name is a runtime error, not silence", () => {
-  assert.throws(() => runSource("print(missing);"), /undefined name missing/);
+test("an undefined name is caught before the program runs", () => {
+  assert.throws(() => runSource('print("first");\nprint(missing);'), (error) => {
+    assert.ok(error instanceof CheckError);
+    assert.equal(error.line, 2);
+    return true;
+  });
+});
+
+test("the wrong number of arguments is caught before the program runs", () => {
+  assert.throws(() => runSource("fn add(a, b) { return a + b; }\nadd(1);"), (error) => {
+    assert.ok(error instanceof CheckError);
+    assert.equal(error.line, 2);
+    return true;
+  });
+});
+
+test("return outside a function is refused", () => {
+  assert.throws(() => runSource("return 1;"), CheckError);
+});
+
+test("a function that never returns a value warns instead of failing", () => {
+  const result = evaluate("fn noop() { print(1); } noop();");
+  assert.equal(result.output.join(""), "1");
+  assert.match(result.warnings[0], /never returns a value/);
 });
 
 test("a parse error names the line", () => {

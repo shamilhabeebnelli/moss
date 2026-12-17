@@ -6,9 +6,10 @@ import { ParseError } from "../src/parser.js";
 import { CompileError } from "../src/compiler.js";
 import { RuntimeError } from "../src/vm.js";
 import { LexError } from "../src/lexer.js";
+import { CheckError } from "../src/checker.js";
 
 const report = (error) => {
-  if (error instanceof LexError || error instanceof ParseError || error instanceof CompileError || error instanceof RuntimeError) {
+  if (error instanceof LexError || error instanceof ParseError || error instanceof CheckError || error instanceof CompileError || error instanceof RuntimeError) {
     console.error(`moss: ${error.message}`);
     return;
   }
@@ -18,8 +19,9 @@ const report = (error) => {
 const file = process.argv[2];
 if (file) {
   try {
-    const output = evaluate(readFileSync(file, "utf8")).output;
-    if (output.length) console.log(output.join("\n"));
+    const result = evaluate(readFileSync(file, "utf8"));
+    for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);
+    if (result.output.length) console.log(result.output.join("\n"));
   } catch (error) {
     report(error);
     process.exit(1);

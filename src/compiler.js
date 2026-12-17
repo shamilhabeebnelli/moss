@@ -1,4 +1,7 @@
 import { parse } from "./parser.js";
+import { check, CheckError } from "./checker.js";
+
+export { CheckError };
 
 export class CompileError extends Error {
   constructor(message, line) {
@@ -333,7 +336,9 @@ class Compiler {
 
 export function compile(source) {
   const program = parse(source);
+  const { warnings } = check(program);
   const compiler = new Compiler();
   compiler.loops = [];
-  return compiler.compileProgram(program);
+  const bytecode = compiler.compileProgram(program);
+  return { ...bytecode, warnings };
 }

@@ -3,6 +3,7 @@ import { LexError } from "../src/lexer.js";
 import { ParseError } from "../src/parser.js";
 import { CompileError } from "../src/compiler.js";
 import { RuntimeError } from "../src/vm.js";
+import { CheckError } from "../src/checker.js";
 
 const code = document.getElementById("code");
 const output = document.getElementById("output");
@@ -82,9 +83,11 @@ const runProgram = () => {
     const result = evaluate(code.value, { maxSteps: 2_000_000 });
     const elapsed = Math.round(performance.now() - started);
     show(result.output.join("\n") || "(no output)");
-    status.textContent = `ran in ${elapsed} ms`;
+    status.textContent = result.warnings.length
+      ? `ran in ${elapsed} ms, ${result.warnings.length} warning(s): ${result.warnings[0]}`
+      : `ran in ${elapsed} ms`;
   } catch (error) {
-    const known = error instanceof LexError || error instanceof ParseError || error instanceof CompileError || error instanceof RuntimeError;
+    const known = error instanceof LexError || error instanceof ParseError || error instanceof CheckError || error instanceof CompileError || error instanceof RuntimeError;
     show(known ? error.message : `internal error: ${error.message}`, true);
     status.textContent = known ? "stopped with an error" : "internal error";
   }
