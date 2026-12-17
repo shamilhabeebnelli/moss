@@ -349,6 +349,18 @@ class Compiler {
 
 export function compileModules(graph) {
   checkMemberAccess(graph);
+  const moduleWarnings = [];
+  for (const module of graph.order) {
+    const body = module.imports.map((imported) => ({
+      type: "Let",
+      name: imported.alias,
+      annotation: { type: "Type", name: "map", args: [{ type: "Type", name: "any", args: [], line: 0 }], line: 0 },
+      value: { type: "Map", entries: [], line: 0 },
+      line: 0,
+    }));
+    const { warnings } = check({ type: "Program", body: [...body, ...module.body] });
+    moduleWarnings.push(...warnings);
+  }
   const compiler = new Compiler();
   compiler.loops = [];
   const warnings = [];
@@ -373,7 +385,7 @@ export function compileModules(graph) {
   }
   compiler.emit("HALT", null, 0);
   const bytecode = { code: compiler.code, constants: compiler.constants, lines: compiler.lines };
-  return { ...bytecode, warnings };
+  return { ...bytecode, warnings: moduleWarnings };
 }
 
 export function compile(input) {

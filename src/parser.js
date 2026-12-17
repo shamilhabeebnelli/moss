@@ -121,10 +121,36 @@ class Parser {
   letStatement() {
     const start = this.tokens[this.index - 1];
     const name = this.expect("name", undefined, "expected a name after let");
+    let annotation = null;
+    if (this.check("operator", ":")) annotation = this.typeExpression();
     let value = null;
     if (this.check("operator", "=")) value = this.expression();
     this.expect("operator", ";");
-    return { type: "Let", name: name.value, value, line: start.line };
+    return { type: "Let", name: name.value, annotation, value, line: start.line };
+  }
+
+  typeExpression() {
+    const token = this.at("keyword", "fn") ? this.tokens[this.index++] : this.expect("name", undefined, "expected a type name");
+    const name = token.value;
+    const args = [];
+    if (this.check("operator", "<")) {
+      do {
+        args.push(this.typeExpression());
+      } while (this.check("operator", ","));
+      this.expect("operator", ">", "expected > to close the type");
+    }
+    if (this.check("operator", "(")) {
+      const params = [];
+      if (!this.at("operator", ")")) {
+        do {
+          params.push(this.typeExpression());
+        } while (this.check("operator", ","));
+      }
+      this.expect("operator", ")");
+      this.expect("operator", "->", "expected -> and a return type");
+      return { type: "Type", name: "fn", args: params, returns: this.typeExpression(), line: token.line };
+    }
+    return { type: "Type", name, args, line: token.line };
   }
 
   fnStatement() {
@@ -132,15 +158,20 @@ class Parser {
     const name = this.expect("name", undefined, "expected a function name");
     this.expect("operator", "(");
     const params = [];
+    const annotations = [];
     if (!this.at("operator", ")")) {
       do {
         const param = this.expect("name", undefined, "expected a parameter name");
         params.push(param.value);
+        if (this.check("operator", ":")) annotations.push(this.typeExpression());
+        else annotations.push(null);
       } while (this.check("operator", ","));
     }
     this.expect("operator", ")", "expected ) after the parameters");
+    let returns = null;
+    if (this.check("operator", "->")) returns = this.typeExpression();
     const body = this.block();
-    return { type: "Function", name: name.value, params, body, line: start.line };
+    return { type: "Function", name: name.value, params, annotations, returns, body, line: start.line };
   }
 
   ifStatement() {
@@ -275,14 +306,19 @@ class Parser {
       this.index += 1;
       this.expect("operator", "(");
       const params = [];
+      const annotations = [];
       if (!this.at("operator", ")")) {
         do {
           params.push(this.expect("name", undefined, "expected a parameter name").value);
+          if (this.check("operator", ":")) annotations.push(this.typeExpression());
+          else annotations.push(null);
         } while (this.check("operator", ","));
       }
       this.expect("operator", ")");
+      let returns = null;
+      if (this.check("operator", "->")) returns = this.typeExpression();
       const body = this.block();
-      return { type: "Lambda", params, body, line: token.line };
+      return { type: "Lambda", params, annotations, returns, body, line: token.line };
     }
     if (this.check("operator", "(")) {
       const expression = this.expression();

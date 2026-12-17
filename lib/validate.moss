@@ -1,10 +1,10 @@
 module validate;
 
-export fn is_empty(text) {
+export fn is_empty(text: string) -> boolean {
   return len(trim(text)) == 0;
 }
 
-export fn is_number_text(text) {
+export fn is_number_text(text: string) -> boolean {
   let clean = trim(text);
   if (len(clean) == 0) {
     return false;
@@ -25,7 +25,7 @@ export fn is_number_text(text) {
   return digits > 0;
 }
 
-export fn looks_like_email(text) {
+export fn looks_like_email(text: string) -> boolean {
   let parts = split(text, "@");
   if (len(parts) != 2) {
     return false;

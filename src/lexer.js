@@ -3,7 +3,7 @@ export const KEYWORDS = new Set([
   "break", "continue", "print", "use", "module", "export", "import", "as",
 ]);
 
-const TWO_CHAR = new Set(["==", "!=", "<=", ">=", "&&", "||", ".."]);
+const TWO_CHAR = new Set(["==", "!=", "<=", ">=", "&&", "||", "..", "->"]);
 
 const isDigit = (char) => char >= "0" && char <= "9";
 const isAlpha = (char) => /[A-Za-z_]/.test(char);

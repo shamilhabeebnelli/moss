@@ -113,6 +113,31 @@ let y = x + nil;      // moss: cannot add a number and a nil at line 2
 | web | `serve` `text` `html` `json` `status` `redirect` `query` |
 | misc | `print` `clock` |
 
+## Types
+
+Types are optional and enforced where written.
+
+```
+fn add(a: number, b: number) -> number { return a + b; }
+
+let total: number = add(1, 2);
+let names: list<string> = ["ada", "grace"];
+let scores: map<number> = {ada: 3};
+let format: fn(number) -> string = fn(n: number) -> string { return str(n); };
+let anything: any = 42;
+```
+
+What is checked before the program runs: argument types at a call, the initializer of an annotated
+`let`, the value of an annotated `return`, each item of a `list<T>` or `map<T>` literal, comparisons and
+arithmetic between mismatched kinds, and function values against a `fn(...) -> ...` type.
+
+What is not: unannotated code is dynamic and never rejected. That is deliberate - moss code written
+before types existed keeps running - but it also means a function without annotations gets no checking
+inside it beyond names and arity.
+
+`any` is how you say "stop checking this". It is the only escape hatch, and nothing becomes `any`
+silently in a typed position.
+
 ## Modules
 
 A file can be a module. Declare its name, export what should be visible, and everything else stays

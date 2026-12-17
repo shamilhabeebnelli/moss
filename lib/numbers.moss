@@ -1,6 +1,6 @@
 module numbers;
 
-export fn round_to(number, places) {
+export fn round_to(number: number, places: number) -> number {
   let factor = 1;
   for (i in 0..places) {
     factor = factor * 10;
@@ -8,7 +8,7 @@ export fn round_to(number, places) {
   return round(number * factor) / factor;
 }
 
-export fn with_thousands(number) {
+export fn with_thousands(number: number) -> string {
   let negative = number < 0;
   let digits = str(abs(round(number)));
   let out = "";
@@ -28,14 +28,14 @@ export fn with_thousands(number) {
   return out;
 }
 
-export fn percent(part, whole) {
+export fn percent(part: number, whole: number) -> number {
   if (whole == 0) {
     return 0;
   }
   return round_to((part / whole) * 100, 1);
 }
 
-export fn clamp(number, low, high) {
+export fn clamp(number: number, low: number, high: number) -> number {
   if (number < low) {
     return low;
   }

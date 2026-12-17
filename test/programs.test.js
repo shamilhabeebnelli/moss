@@ -35,10 +35,19 @@ for (const [name, source, expected] of programs) {
   });
 }
 
-test("a runtime error names the line", () => {
+test("adding a number and nil is refused before running, with the line", () => {
   assert.throws(() => runSource("let x = 1;\nlet y = x + nil;\n"), (error) => {
-    assert.ok(error instanceof RuntimeError);
+    assert.ok(error instanceof CheckError);
+    assert.match(error.message, /cannot add number and nil/);
     assert.equal(error.line, 2);
+    return true;
+  });
+});
+
+test("a runtime error names the line when the value only arrives late", () => {
+  assert.throws(() => runSource("fn add(a, b) { return a + b; }\nadd(1, nil);"), (error) => {
+    assert.ok(error instanceof RuntimeError);
+    assert.equal(error.line, 1);
     return true;
   });
 });

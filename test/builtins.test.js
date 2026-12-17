@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runSource } from "../src/moss.js";
+import { CheckError } from "../src/checker.js";
 
 test("json round trip keeps numbers, lists and maps", () => {
   const out = runSource('let m = json_parse("{\\"a\\": 1, \\"b\\": [true, null]}"); print(m.a); print(m.b[0]); print(m.b[1]);');
@@ -34,10 +35,18 @@ test("list helpers", () => {
   assert.equal(runSource('print(join(sort(["b", "a"]), ","));'), "a,b");
 });
 
-test("type errors from builtins name the line", () => {
+test("the checker catches a builtin given the wrong type, with the line", () => {
   assert.throws(() => runSource("let x = 1;\nsum(x);"), (error) => {
-    assert.match(error.message, /sum\(\) needs a list/);
+    assert.ok(error instanceof CheckError);
+    assert.match(error.message, /wants list<number>/);
     assert.equal(error.line, 2);
+    return true;
+  });
+});
+
+test("a builtin still fails at runtime when the value only shows up late", () => {
+  assert.throws(() => runSource("fn f(v) { return sum(v); }\nprint(f(3));"), (error) => {
+    assert.match(error.message, /sum\(\) needs a list/);
     return true;
   });
 });

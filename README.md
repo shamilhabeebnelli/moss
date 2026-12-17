@@ -65,6 +65,32 @@ Built in:
 - web: `serve`, `text`, `html`, `json`, `status`, `redirect`, `query`
 - `print`
 
+## Types
+
+Annotations are optional, and they are enforced where you write them:
+
+```
+fn add(a: number, b: number) -> number {
+  return a + b;
+}
+
+let total: number = add(1, 2);
+let names: list<string> = ["ada", "grace"];
+let scores: map<number> = {ada: 3};
+let callback: fn(number) -> string = fn(n: number) -> string { return str(n); };
+let anything: any = whatever;
+```
+
+- A wrong argument, initializer or return is refused before the program runs, with the line:
+  `argument 1 of add wants number and is given string at line 4`.
+- Unannotated code stays dynamic. `fn join_them(a, b) { return a + b; }` still accepts anything, so
+  existing moss code keeps working.
+- Inference fills the gaps: a function's return type is inferred from its returns, list and map element
+  types from their literals, and a function value gets a function type.
+- `any` is the explicit escape hatch. Nothing becomes `any` silently in a typed position, and an
+  annotated binding is checked item by item when it is a list or map literal.
+- Operators are typed: `+` on number and string, `-` on numbers, comparisons only between the same kind.
+
 ## Modules
 
 Every file can be a module. A module declares its name, exports what it wants the world to see, and
@@ -223,7 +249,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-67 tests, and they are the point:
+81 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -238,6 +264,9 @@ node bin/moss.js            # repl
   with a message a person can read.
 - **The standard library**: JSON round trips, number and string helpers, list sorting and summing, and
   each helper failing with its own message when handed the wrong type.
+- **Types**: a wrong argument, initializer, return, list item, map value and function value all refused
+  with the line, inference filling in what is not annotated, `any` working as the escape hatch, and
+  unannotated code staying dynamic rather than being rejected.
 - **Modules**: private names kept private, two modules with the same private name not colliding, a
   private name reached from outside refused before running, one copy shared by two imports, circular
   imports and duplicate module names refused, and `use` still working.
@@ -264,10 +293,10 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
 - **Name lookup walks the environment chain at runtime.** A real compiler resolves each name to a slot
   at compile time; this one looks the name up through parent scopes on every access. Correct, and
   slower than it needs to be.
-- **The checking pass is not a type system.** It catches names that do not exist, wrong argument counts
-  for calls it can see the function for, and `return` in the wrong place. It does not know that a
-  variable holds a number in one branch and a string in another, and a call through a variable holding a
-  function is not arity checked.
+- **The type system is not complete.** There are no generics beyond `list<T>` and `map<T>`, no unions,
+  no narrowing, no structural records, and no inference across module boundaries: an imported module is
+  a `map<any>`, so a typed function inside a package is not checked at the call site in another module.
+  Branches that assign different types to the same variable settle to `any` rather than an error.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
 - **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
 - **Packages have no transitive dependencies.** `moss get` fetches what the top-level `moss.json` names
