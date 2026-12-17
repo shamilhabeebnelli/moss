@@ -87,3 +87,15 @@ test("comparisons of mismatched types are refused", () => {
 test("arithmetic on a string is refused before running", () => {
   assert.throws(() => checkSource('let s = "x";\nprint(s - 1);'), /- needs numbers and is given string/);
 });
+
+test("every shipped library passes its own type check", async () => {
+  const { loadModules } = await import("../src/modules.js");
+  const { compileModules } = await import("../src/compiler.js");
+  const { readdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const directory = join(process.cwd(), "lib");
+  for (const name of readdirSync(directory)) {
+    if (!name.endsWith(".moss")) continue;
+    assert.doesNotThrow(() => compileModules(loadModules(join(directory, name))), name);
+  }
+});

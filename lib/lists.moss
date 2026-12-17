@@ -1,6 +1,6 @@
 module lists;
 
-export fn contains_item(items, value) {
+export fn contains_item(items: list<any>, value: any) -> boolean {
   for (item in items) {
     if (item == value) {
       return true;
@@ -9,7 +9,7 @@ export fn contains_item(items, value) {
   return false;
 }
 
-export fn unique(items) {
+export fn unique(items: list<any>) -> list<any> {
   let out = [];
   for (item in items) {
     if (not contains_item(out, item)) {
@@ -19,7 +19,7 @@ export fn unique(items) {
   return out;
 }
 
-export fn max_of(numbers) {
+export fn max_of(numbers: list<number>) -> any {
   if (len(numbers) == 0) {
     return nil;
   }
