@@ -48,6 +48,7 @@ export class Heap {
     this.allocated = 0;
     this.collections = 0;
     this.live = 0;
+    this.count = 0;
   }
 
   track(value) {
@@ -55,7 +56,8 @@ export class Heap {
     if (!this.objects.has(value)) {
       this.objects.add(value);
       this.allocated += 1;
-      this.live = this.objects.size;
+      this.count += 1;
+      this.live = this.count;
     }
     return value;
   }
@@ -66,7 +68,7 @@ export class Heap {
   }
 
   due() {
-    return this.objects.size >= this.threshold;
+    return this.count >= this.threshold;
   }
 
   mark(roots) {
@@ -96,11 +98,12 @@ export class Heap {
       freed += 1;
     }
     this.collections += 1;
-    this.live = this.objects.size;
+    this.count = this.objects.size;
+    this.live = this.count;
     return { live: this.objects.size, freed, collections: this.collections, allocated: this.allocated };
   }
 
   stats() {
-    return { live: this.objects.size, freed: 0, collections: this.collections, allocated: this.allocated };
+    return { live: this.count, freed: 0, collections: this.collections, allocated: this.allocated };
   }
 }

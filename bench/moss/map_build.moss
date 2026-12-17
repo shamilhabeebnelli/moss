@@ -1,0 +1,13 @@
+let table = {};
+let i = 0;
+while (i < 100000) {
+  table["k" + str(i)] = i;
+  i = i + 1;
+}
+let total = 0;
+i = 0;
+while (i < 100000) {
+  total = total + table["k" + str(i)];
+  i = i + 1;
+}
+print(total);

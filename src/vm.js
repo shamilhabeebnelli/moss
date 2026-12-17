@@ -435,14 +435,17 @@ export function run(bytecode, options = {}) {
   let steps = 0;
 
   const pop = () => stack.pop();
+
   const lineAt = (at) => lines[at] || 0;
 
   while (pointer < code.length) {
     steps += 1;
-    if (steps > maxSteps) throw new RuntimeError("the program ran too long and was stopped", lineAt(pointer));
-    if (heap.due()) heap.collect(roots());
-    const [op, operand] = code[pointer];
-    const line = lineAt(pointer);
+    if (steps > maxSteps) throw new RuntimeError("the program ran too long and was stopped", lines[pointer] || 0);
+    if (heap.count >= heap.threshold) heap.collect(roots());
+    const instruction = code[pointer];
+    const op = instruction[0];
+    const operand = instruction[1];
+    const line = lines[pointer] || 0;
     pointer += 1;
 
     switch (op) {

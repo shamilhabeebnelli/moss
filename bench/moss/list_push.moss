@@ -1,0 +1,11 @@
+let items = [];
+let i = 0;
+while (i < 200000) {
+  push(items, i * i);
+  i = i + 1;
+}
+let total = 0;
+for (item in items) {
+  total = total + item;
+}
+print(total);

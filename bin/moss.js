@@ -110,7 +110,7 @@ if (file) {
     const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
-                                   maxSteps: serve ? 200_000_000 : 5_000_000 });
+                                   maxSteps: 500_000_000 });
     result.warnings = bytecode.warnings || [];
     for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);
     if (result.output.length) console.log(result.output.join("\n"));
