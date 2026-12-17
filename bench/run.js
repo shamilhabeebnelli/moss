@@ -11,9 +11,10 @@ const LANGUAGES = [
   { name: "python", file: (task) => `bench/python/${task}.py`, command: (file) => ["python3", [file]] },
   { name: "node", file: (task) => `bench/javascript/${task}.js`, command: (file) => [process.execPath, [file]] },
   { name: "ruby", file: (task) => `bench/ruby/${task}.rb`, command: (file) => ["ruby", [file]] },
+  { name: "moss-rs", file: (task) => `bench/moss/${task}.moss`, command: (file) => ["rust/target/release/moss-rs", [file]], needsPath: true },
 ];
 
-const has = (binary) => spawnSync("which", [binary], { stdio: "ignore" }).status === 0;
+const has = (binary) => binary.includes("/") ? existsSync(binary) : spawnSync("which", [binary], { stdio: "ignore" }).status === 0;
 
 const timeOnce = (binary, args) => {
   const started = performance.now();
@@ -54,12 +55,18 @@ for (const language of LANGUAGES) {
 const present = LANGUAGES.map((language) => language.name).filter((name) => results[name]);
 const seconds = (value) => `${(value / 1000).toFixed(2)}s`;
 
-let table = `| task | ${present.join(" | ")} | moss is |\n| --- | ${present.map(() => "---").join(" | ")} | --- |\n`;
+const engines = present.filter((name) => name.startsWith("moss"));
+const others = present.filter((name) => !name.startsWith("moss"));
+
+let table = `| task | ${present.join(" | ")} | best moss against the rest |\n| --- | ${present.map(() => "---").join(" | ")} | --- |\n`;
 for (const task of TASKS) {
   const cells = present.map((name) => seconds(results[name][task]));
-  const slowest = Math.max(...present.filter((name) => name !== "moss").map((name) => results[name][task]));
-  const fastest = Math.min(...present.filter((name) => name !== "moss").map((name) => results[name][task]));
-  const against = results.moss[task] <= fastest ? `${(fastest / results.moss[task]).toFixed(1)}x faster than the fastest` : `${(results.moss[task] / slowest).toFixed(1)}x slower than the slowest`;
+  const engine = Math.min(...engines.map((name) => results[name][task]));
+  const slowest = Math.max(...others.map((name) => results[name][task]));
+  const fastest = Math.min(...others.map((name) => results[name][task]));
+  const against = engine <= fastest
+    ? `${(fastest / engine).toFixed(1)}x faster than the fastest of them`
+    : `${(engine / slowest).toFixed(1)}x slower than the slowest of them`;
   table += `| ${task} | ${cells.join(" | ")} | ${against} |\n`;
 }
 

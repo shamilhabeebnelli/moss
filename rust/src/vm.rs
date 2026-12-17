@@ -1,0 +1,621 @@
+use crate::ast::{Expr, Stmt};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt;
+use std::rc::Rc;
+
+#[derive(Clone)]
+pub enum Value {
+    Nil,
+    Number(f64),
+    Text(String),
+    Bool(bool),
+    List(Rc<RefCell<Vec<Value>>>),
+    Map(Rc<RefCell<MapValue>>),
+    Function(Rc<Function>),
+    Builtin(&'static str),
+}
+
+pub struct MapValue {
+    pub entries: Vec<(String, Value)>,
+    pub index: HashMap<String, usize>,
+}
+
+impl MapValue {
+    pub fn new() -> Self {
+        MapValue { entries: Vec::new(), index: HashMap::new() }
+    }
+
+    pub fn get(&self, key: &str) -> Option<Value> {
+        self.index.get(key).map(|at| self.entries[*at].1.clone())
+    }
+
+    pub fn set(&mut self, key: String, value: Value) {
+        match self.index.get(&key) {
+            Some(at) => self.entries[*at].1 = value,
+            None => {
+                self.index.insert(key.clone(), self.entries.len());
+                self.entries.push((key, value));
+            }
+        }
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.index.contains_key(key)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        self.entries.iter().map(|(key, _)| key.clone()).collect()
+    }
+}
+
+pub struct Function {
+    pub name: String,
+    pub params: Vec<String>,
+    pub body: Vec<Stmt>,
+    pub closure: Rc<RefCell<Env>>,
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Nil => write!(formatter, "nil"),
+            Value::Number(number) => {
+                if number.fract() == 0.0 && number.abs() < 1e15 {
+                    write!(formatter, "{}", *number as i64)
+                } else {
+                    write!(formatter, "{number}")
+                }
+            }
+            Value::Text(text) => write!(formatter, "{text}"),
+            Value::Bool(value) => write!(formatter, "{value}"),
+            Value::List(items) => {
+                let rendered: Vec<String> = items.borrow().iter().map(|item| item.to_string()).collect();
+                write!(formatter, "[{}]", rendered.join(", "))
+            }
+            Value::Map(entries) => {
+                let rendered: Vec<String> = entries
+                    .borrow()
+                    .entries
+                    .iter()
+                    .map(|(key, value)| format!("{key}: {value}"))
+                    .collect();
+                write!(formatter, "{{{}}}", rendered.join(", "))
+            }
+            Value::Function(function) => write!(formatter, "<fn {}>", function.name),
+            Value::Builtin(name) => write!(formatter, "<fn {name}>"),
+        }
+    }
+}
+
+pub struct Env {
+    parent: Option<Rc<RefCell<Env>>>,
+    vars: HashMap<String, Value>,
+}
+
+impl Env {
+    pub fn new(parent: Option<Rc<RefCell<Env>>>) -> Rc<RefCell<Env>> {
+        Rc::new(RefCell::new(Env { parent, vars: HashMap::new() }))
+    }
+
+    fn define(scope: &Rc<RefCell<Env>>, name: &str, value: Value) {
+        scope.borrow_mut().vars.insert(name.to_string(), value);
+    }
+
+    fn get(scope: &Rc<RefCell<Env>>, name: &str) -> Option<Value> {
+        let mut current = Some(scope.clone());
+        while let Some(scope) = current {
+            let found = scope.borrow().vars.get(name).cloned();
+            if found.is_some() {
+                return found;
+            }
+            current = scope.borrow().parent.clone();
+        }
+        None
+    }
+
+    fn set(scope: &Rc<RefCell<Env>>, name: &str, value: Value) -> bool {
+        let mut current = Some(scope.clone());
+        while let Some(scope) = current {
+            if scope.borrow().vars.contains_key(name) {
+                scope.borrow_mut().vars.insert(name.to_string(), value);
+                return true;
+            }
+            current = scope.borrow().parent.clone();
+        }
+        false
+    }
+}
+
+enum Flow {
+    Normal,
+    Return(Value),
+    Break,
+    Continue,
+}
+
+pub struct Machine {
+    pub output: Vec<String>,
+    globals: Rc<RefCell<Env>>,
+}
+
+impl Machine {
+    pub fn new() -> Self {
+        Machine { output: Vec::new(), globals: Env::new(None) }
+    }
+
+    pub fn run(&mut self, program: &[Stmt]) -> Result<(), String> {
+        let globals = self.globals.clone();
+        self.execute_block(program, globals)
+    }
+
+    fn execute_block(&mut self, statements: &[Stmt], scope: Rc<RefCell<Env>>) -> Result<(), String> {
+        for statement in statements {
+            if let Flow::Return(value) = self.execute(statement, scope.clone())? {
+                return Err(format!("return outside a function: {value}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn execute(&mut self, statement: &Stmt, scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
+        match statement {
+            Stmt::Let { name, value } => {
+                let value = match value {
+                    Some(expression) => self.evaluate(expression, scope.clone())?,
+                    None => Value::Nil,
+                };
+                Env::define(&scope, name, value);
+                Ok(Flow::Normal)
+            }
+            Stmt::Function { name, params, body } => {
+                let function = Function {
+                    name: name.clone(),
+                    params: params.clone(),
+                    body: body.clone(),
+                    closure: scope.clone(),
+                };
+                Env::define(&scope, name, Value::Function(Rc::new(function)));
+                Ok(Flow::Normal)
+            }
+            Stmt::Print(expression) => {
+                let value = self.evaluate(expression, scope)?;
+                self.output.push(value.to_string());
+                Ok(Flow::Normal)
+            }
+            Stmt::Expression(expression) => {
+                self.evaluate(expression, scope)?;
+                Ok(Flow::Normal)
+            }
+            Stmt::If { condition, then_body, else_body } => {
+                let value = self.evaluate(condition, scope.clone())?;
+                if truthy(&value) {
+                    self.run_in(then_body, scope)
+                } else {
+                    self.run_in(else_body, scope)
+                }
+            }
+            Stmt::While { condition, body } => {
+                loop {
+                    let value = self.evaluate(condition, scope.clone())?;
+                    if !truthy(&value) {
+                        return Ok(Flow::Normal);
+                    }
+                    match self.run_in(body, scope.clone())? {
+                        Flow::Break => return Ok(Flow::Normal),
+                        Flow::Return(value) => return Ok(Flow::Return(value)),
+                        _ => {}
+                    }
+                }
+            }
+            Stmt::For { name, iterable, body } => {
+                let value = self.evaluate(iterable, scope.clone())?;
+                let items: Vec<Value> = match value {
+                    Value::List(items) => items.borrow().clone(),
+                    Value::Text(text) => text.chars().map(|character| Value::Text(character.to_string())).collect(),
+                    other => return Err(format!("cannot loop over a {other}")),
+                };
+                for item in items {
+                    Env::define(&scope, name, item);
+                    match self.run_in(body, scope.clone())? {
+                        Flow::Break => return Ok(Flow::Normal),
+                        Flow::Return(value) => return Ok(Flow::Return(value)),
+                        _ => {}
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Return(value) => {
+                let value = match value {
+                    Some(expression) => self.evaluate(expression, scope)?,
+                    None => Value::Nil,
+                };
+                Ok(Flow::Return(value))
+            }
+            Stmt::Break => Ok(Flow::Break),
+            Stmt::Continue => Ok(Flow::Continue),
+            Stmt::Block(statements) => {
+                let inner = Env::new(Some(scope));
+                self.run_in(statements, inner)
+            }
+        }
+    }
+
+    fn run_in(&mut self, statements: &[Stmt], scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
+        for statement in statements {
+            match self.execute(statement, scope.clone())? {
+                Flow::Normal => {}
+                other => return Ok(other),
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    fn evaluate(&mut self, expression: &Expr, scope: Rc<RefCell<Env>>) -> Result<Value, String> {
+        match expression {
+            Expr::Number(value) => Ok(Value::Number(*value)),
+            Expr::Text(text) => Ok(Value::Text(text.clone())),
+            Expr::Bool(value) => Ok(Value::Bool(*value)),
+            Expr::Nil => Ok(Value::Nil),
+            Expr::Name(name) => match Env::get(&scope, name) {
+                Some(value) => Ok(value),
+                None if is_builtin(name) => Ok(Value::Builtin(builtin_name(name))),
+                None => Err(format!("undefined name {name}")),
+            },
+            Expr::List(items) => {
+                let mut values = Vec::new();
+                for item in items {
+                    values.push(self.evaluate(item, scope.clone())?);
+                }
+                Ok(Value::List(Rc::new(RefCell::new(values))))
+            }
+            Expr::Map(entries) => {
+                let mut values = MapValue::new();
+                for (key, item) in entries {
+                    values.set(key.clone(), self.evaluate(item, scope.clone())?);
+                }
+                Ok(Value::Map(Rc::new(RefCell::new(values))))
+            }
+            Expr::Range { from, to } => {
+                let start = match self.evaluate(from, scope.clone())? {
+                    Value::Number(number) => number as i64,
+                    other => return Err(format!("a range needs numbers, got a {other}")),
+                };
+                let end = match self.evaluate(to, scope)? {
+                    Value::Number(number) => number as i64,
+                    other => return Err(format!("a range needs numbers, got a {other}")),
+                };
+                let mut items = Vec::new();
+                let mut value = start;
+                while value < end {
+                    items.push(Value::Number(value as f64));
+                    value += 1;
+                }
+                Ok(Value::List(Rc::new(RefCell::new(items))))
+            }
+            Expr::Binary { op, left, right } => {
+                if op == "&&" {
+                    let left = self.evaluate(left, scope.clone())?;
+                    if !truthy(&left) {
+                        return Ok(Value::Bool(false));
+                    }
+                    let right = self.evaluate(right, scope)?;
+                    return Ok(Value::Bool(truthy(&right)));
+                }
+                if op == "||" {
+                    let left = self.evaluate(left, scope.clone())?;
+                    if truthy(&left) {
+                        return Ok(Value::Bool(true));
+                    }
+                    let right = self.evaluate(right, scope)?;
+                    return Ok(Value::Bool(truthy(&right)));
+                }
+                let left = self.evaluate(left, scope.clone())?;
+                let right = self.evaluate(right, scope)?;
+                binary(op, left, right)
+            }
+            Expr::Unary { op, value } => {
+                let value = self.evaluate(value, scope)?;
+                match op.as_str() {
+                    "!" => Ok(Value::Bool(!truthy(&value))),
+                    "-" => match value {
+                        Value::Number(number) => Ok(Value::Number(-number)),
+                        other => Err(format!("cannot negate a {other}")),
+                    },
+                    _ => Err(format!("unknown unary {op}")),
+                }
+            }
+            Expr::Call { callee, args } => {
+                let target = self.evaluate(callee, scope.clone())?;
+                let mut values = Vec::new();
+                for argument in args {
+                    values.push(self.evaluate(argument, scope.clone())?);
+                }
+                self.call(target, values)
+            }
+            Expr::Index { object, index } => {
+                let object = self.evaluate(object, scope.clone())?;
+                let index = self.evaluate(index, scope)?;
+                index_get(object, index)
+            }
+            Expr::Member { object, name } => {
+                let object = self.evaluate(object, scope)?;
+                match object {
+                    Value::Map(entries) => Ok(entries.borrow().get(name).unwrap_or(Value::Nil)),
+                    other => Err(format!("cannot read .{name} from a {other}")),
+                }
+            }
+            Expr::IndexAssign { object, index, value } => {
+                let object = self.evaluate(object, scope.clone())?;
+                let index = self.evaluate(index, scope.clone())?;
+                let value = self.evaluate(value, scope)?;
+                match (&object, &index) {
+                    (Value::List(items), Value::Number(position)) => {
+                        let at = *position as usize;
+                        let mut items = items.borrow_mut();
+                        if at >= items.len() {
+                            return Err(format!("index {at} is outside a list of {}", items.len()));
+                        }
+                        items[at] = value.clone();
+                        Ok(value)
+                    }
+                    (Value::Map(entries), _) => {
+                        entries.borrow_mut().set(index.to_string(), value.clone());
+                        Ok(value)
+                    }
+                    _ => Err("cannot assign into that".to_string()),
+                }
+            }
+            Expr::MemberAssign { object, name, value } => {
+                let object = self.evaluate(object, scope.clone())?;
+                let value = self.evaluate(value, scope)?;
+                match object {
+                    Value::Map(entries) => {
+                        entries.borrow_mut().set(name.clone(), value.clone());
+                        Ok(value)
+                    }
+                    other => Err(format!("cannot set .{name} on a {other}")),
+                }
+            }
+            Expr::Assign { name, value } => {
+                let value = self.evaluate(value, scope.clone())?;
+                if Env::set(&scope, name, value.clone()) {
+                    Ok(value)
+                } else {
+                    Err(format!("cannot assign to undefined name {name}"))
+                }
+            }
+        }
+    }
+
+    fn call(&mut self, target: Value, args: Vec<Value>) -> Result<Value, String> {
+        match target {
+            Value::Builtin(name) => self.builtin(name, args),
+            Value::Function(function) => {
+                if args.len() != function.params.len() {
+                    return Err(format!("{} takes {} argument(s) and got {}", function.name, function.params.len(), args.len()));
+                }
+                let scope = Env::new(Some(function.closure.clone()));
+                for (index, param) in function.params.iter().enumerate() {
+                    Env::define(&scope, param, args[index].clone());
+                }
+                match self.run_in(&function.body, scope)? {
+                    Flow::Return(value) => Ok(value),
+                    _ => Ok(Value::Nil),
+                }
+            }
+            other => Err(format!("cannot call a {other}")),
+        }
+    }
+
+    fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
+        match name {
+            "len" => match &args[0] {
+                Value::Text(text) => Ok(Value::Number(text.chars().count() as f64)),
+                Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
+                Value::Map(entries) => Ok(Value::Number(entries.borrow().len() as f64)),
+                other => Err(format!("len() cannot measure a {other}")),
+            },
+            "str" => Ok(Value::Text(args[0].to_string())),
+            "num" => match &args[0] {
+                Value::Number(number) => Ok(Value::Number(*number)),
+                Value::Text(text) => text
+                    .trim()
+                    .parse::<f64>()
+                    .map(Value::Number)
+                    .map_err(|_| format!("num() cannot read {text:?}")),
+                other => Err(format!("num() cannot convert a {other}")),
+            },
+            "push" => match &args[0] {
+                Value::List(items) => {
+                    items.borrow_mut().push(args[1].clone());
+                    Ok(args[0].clone())
+                }
+                other => Err(format!("push() needs a list, got a {other}")),
+            },
+            "pop" => match &args[0] {
+                Value::List(items) => Ok(items.borrow_mut().pop().unwrap_or(Value::Nil)),
+                other => Err(format!("pop() needs a list, got a {other}")),
+            },
+            "keys" => match &args[0] {
+                Value::Map(entries) => Ok(Value::List(Rc::new(RefCell::new(
+                    entries.borrow().keys().into_iter().map(Value::Text).collect(),
+                )))),
+                other => Err(format!("keys() needs a map, got a {other}")),
+            },
+            "has" => match &args[0] {
+                Value::Map(entries) => Ok(Value::Bool(entries.borrow().has(&args[1].to_string()))),
+                other => Err(format!("has() needs a map, got a {other}")),
+            },
+            "split" => match (&args[0], &args[1]) {
+                (Value::Text(text), Value::Text(separator)) => Ok(Value::List(Rc::new(RefCell::new(
+                    text.split(separator.as_str()).map(|part| Value::Text(part.to_string())).collect(),
+                )))),
+                _ => Err("split() needs two pieces of text".to_string()),
+            },
+            "join" => match (&args[0], &args[1]) {
+                (Value::List(items), Value::Text(separator)) => {
+                    let parts: Vec<String> = items.borrow().iter().map(|item| item.to_string()).collect();
+                    Ok(Value::Text(parts.join(separator)))
+                }
+                _ => Err("join() needs a list and a piece of text".to_string()),
+            },
+            "upper" => match &args[0] {
+                Value::Text(text) => Ok(Value::Text(text.to_uppercase())),
+                other => Err(format!("upper() needs text, got a {other}")),
+            },
+            "lower" => match &args[0] {
+                Value::Text(text) => Ok(Value::Text(text.to_lowercase())),
+                other => Err(format!("lower() needs text, got a {other}")),
+            },
+            "trim" => match &args[0] {
+                Value::Text(text) => Ok(Value::Text(text.trim().to_string())),
+                other => Err(format!("trim() needs text, got a {other}")),
+            },
+            "contains" => match (&args[0], &args[1]) {
+                (Value::Text(text), Value::Text(part)) => Ok(Value::Bool(text.contains(part.as_str()))),
+                (Value::List(items), value) => Ok(Value::Bool(
+                    items.borrow().iter().any(|item| item.to_string() == value.to_string()),
+                )),
+                _ => Err("contains() needs text or a list".to_string()),
+            },
+            "abs" => number_builtin(&args[0], f64::abs),
+            "floor" => number_builtin(&args[0], f64::floor),
+            "ceil" => number_builtin(&args[0], f64::ceil),
+            "round" => number_builtin(&args[0], f64::round),
+            "sqrt" => number_builtin(&args[0], f64::sqrt),
+            other => Err(format!("moss-rs does not know {other} yet")),
+        }
+    }
+}
+
+fn number_builtin(value: &Value, work: fn(f64) -> f64) -> Result<Value, String> {
+    match value {
+        Value::Number(number) => Ok(Value::Number(work(*number))),
+        other => Err(format!("this needs a number, got a {other}")),
+    }
+}
+
+fn is_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "len" | "str" | "num" | "push" | "pop" | "keys" | "has" | "split" | "join" | "upper" | "lower"
+            | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt"
+    )
+}
+
+fn builtin_name(name: &str) -> &'static str {
+    match name {
+        "len" => "len",
+        "str" => "str",
+        "num" => "num",
+        "push" => "push",
+        "pop" => "pop",
+        "keys" => "keys",
+        "has" => "has",
+        "split" => "split",
+        "join" => "join",
+        "upper" => "upper",
+        "lower" => "lower",
+        "trim" => "trim",
+        "contains" => "contains",
+        "abs" => "abs",
+        "floor" => "floor",
+        "ceil" => "ceil",
+        "round" => "round",
+        "sqrt" => "sqrt",
+        _ => "len",
+    }
+}
+
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Nil => false,
+        Value::Bool(value) => *value,
+        _ => true,
+    }
+}
+
+fn index_get(object: Value, index: Value) -> Result<Value, String> {
+    match (&object, &index) {
+        (Value::List(items), Value::Number(position)) => {
+            let items = items.borrow();
+            let at = *position as usize;
+            if at >= items.len() {
+                return Err(format!("index {at} is outside a list of {}", items.len()));
+            }
+            Ok(items[at].clone())
+        }
+        (Value::Text(text), Value::Number(position)) => {
+            let characters: Vec<char> = text.chars().collect();
+            let at = *position as usize;
+            if at >= characters.len() {
+                return Err(format!("index {at} is outside a string of {}", characters.len()));
+            }
+            Ok(Value::Text(characters[at].to_string()))
+        }
+        (Value::Map(entries), _) => Ok(entries.borrow().get(&index.to_string()).unwrap_or(Value::Nil)),
+        _ => Err("cannot index that".to_string()),
+    }
+}
+
+fn binary(op: &str, left: Value, right: Value) -> Result<Value, String> {
+    match op {
+        "==" => Ok(Value::Bool(equal(&left, &right))),
+        "!=" => Ok(Value::Bool(!equal(&left, &right))),
+        "+" => match (&left, &right) {
+            (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
+            (Value::Text(a), Value::Text(b)) => Ok(Value::Text(format!("{a}{b}"))),
+            (Value::Text(a), other) => Ok(Value::Text(format!("{a}{other}"))),
+            (other, Value::Text(b)) => Ok(Value::Text(format!("{other}{b}"))),
+            (Value::List(a), Value::List(b)) => {
+                let mut items = a.borrow().clone();
+                items.extend(b.borrow().iter().cloned());
+                Ok(Value::List(Rc::new(RefCell::new(items))))
+            }
+            _ => Err(format!("cannot add a {left} and a {right}")),
+        },
+        "-" | "*" | "/" | "%" => match (&left, &right) {
+            (Value::Number(a), Value::Number(b)) => Ok(Value::Number(match op {
+                "-" => a - b,
+                "*" => a * b,
+                "/" => a / b,
+                _ => a % b,
+            })),
+            _ => Err(format!("{op} needs numbers and is given {left} and {right}")),
+        },
+        "<" | "<=" | ">" | ">=" => match (&left, &right) {
+            (Value::Number(a), Value::Number(b)) => Ok(Value::Bool(match op {
+                "<" => a < b,
+                "<=" => a <= b,
+                ">" => a > b,
+                _ => a >= b,
+            })),
+            (Value::Text(a), Value::Text(b)) => Ok(Value::Bool(match op {
+                "<" => a < b,
+                "<=" => a <= b,
+                ">" => a > b,
+                _ => a >= b,
+            })),
+            _ => Err(format!("cannot compare {left} and {right}")),
+        },
+        _ => Err(format!("unknown operator {op}")),
+    }
+}
+
+fn equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Number(a), Value::Number(b)) => a == b,
+        (Value::Text(a), Value::Text(b)) => a == b,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Nil, Value::Nil) => true,
+        (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
+        (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
+        (Value::Function(a), Value::Function(b)) => Rc::ptr_eq(a, b),
+        _ => false,
+    }
+}

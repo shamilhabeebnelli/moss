@@ -332,28 +332,32 @@ reuse, and the only timeout is the default 30 seconds.
 ## Speed, measured
 
 `node bench/run.js` runs the same five programs - a counting loop, recursive fib, building a list,
-building a string, building a map - in moss, Python, Node and Ruby, takes the best of three runs, checks
-that every language prints the same answer, and writes `bench/RESULTS.md`.
+building a string, building a map - in moss on Node, in moss on Rust, in Python, Node and Ruby, takes the
+best of three runs, checks that every engine prints the same answer, and writes `bench/RESULTS.md`.
 
-The numbers from a 2-core Xeon container, 17 December 2026:
+Numbers from a 2-core Xeon container, 17 December 2026:
 
-| task | moss | python | node |
-| --- | --- | --- | --- |
-| sum_loop | 1.84s | 0.32s | 0.03s |
-| fib | 0.17s | 0.02s | 0.02s |
-| list_push | 0.72s | 0.03s | 0.03s |
-| string_build | 0.08s | 0.01s | 0.02s |
-| map_build | 0.48s | 0.06s | 0.06s |
+| task | moss on node | moss on rust | python | node |
+| --- | --- | --- | --- | --- |
+| sum_loop | 1.84s | 1.07s | 0.33s | 0.03s |
+| fib | 0.16s | 0.03s | 0.02s | 0.02s |
+| list_push | 0.74s | 0.08s | 0.04s | 0.03s |
+| string_build | 0.08s | 0.00s | 0.01s | 0.02s |
+| map_build | 0.50s | 0.10s | 0.06s | 0.07s |
 
 Ruby was not installed on that machine, so it is left out; the runner prints it when it is there.
 
-That is the honest starting point: moss is between three and twenty times slower than Python on these
-tasks, and it is not close to C or C++. It is a tree-walking compiler feeding a bytecode interpreter
-written in JavaScript, so the ceiling is the host's own speed. What has been done so far against this
-measurement: the interpreter no longer allocates an iterator per instruction, and the collector check no
-longer calls a method on every step. What was tried and measured slower, and therefore thrown away: a
-numeric opcode dispatch table, which cost about 50% on `sum_loop` compared with the string switch it
-replaced.
+Read honestly: the Rust engine is already faster than Python on one task and within about two times on
+three more, and the Node engine is three to twenty times behind Python. Neither is close to C or C++, and
+a language that runs through a VM will not equal hand-written Rust on real programs. What is realistic is
+a Rust engine that clearly beats Python, and then closes as much of the remaining gap as the design
+allows.
+
+What was changed against the measurement, and what was thrown away because it measured worse, is recorded
+in the commits and in `bench/RESULTS.md` history: the Node interpreter lost a per-instruction allocation
+and a per-step method call; a numeric opcode table was tried and removed for being 50% slower on
+`sum_loop`; the Rust map started as a vector of pairs and became a vector plus an index, which took
+`map_build` from 23s to 0.10s.
 
 ## How it works
 

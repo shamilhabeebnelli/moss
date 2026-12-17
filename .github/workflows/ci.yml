@@ -27,3 +27,16 @@ jobs:
           node bin/moss.js --serve examples/concurrent.moss --workers 2 &
           sleep 2
           curl -sf "http://localhost:8145/hello?name=ci"
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: build the rust engine
+        run: cargo build --release --manifest-path rust/Cargo.toml
+      - name: both engines agree
+        run: node --test test/rust.test.js
