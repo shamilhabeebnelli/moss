@@ -31,6 +31,7 @@ const BUILTIN_TYPES = new Map([
   ["unwrap", "fn(result<any>) -> any"], ["unwrap_or", "fn(result<any>, any) -> any"],
   ["error_of", "fn(result<any>) -> any"],
   ["parse_number", "fn(any) -> result<number>"],
+  ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
 ]);
 
 class Scope {
@@ -223,11 +224,13 @@ class Checker {
       }
       case "List": {
         const items = node.items.map((item) => this.expression(item));
-        return `list<${items.reduce((left, right) => join(left, right), "nil")}>`;
+        if (items.length === 0) return `list<${ANY}>`;
+        return `list<${items.reduce((left, right) => join(left, right), ANY)}>`;
       }
       case "Map": {
         const values = node.entries.map((entry) => this.expression(entry.value));
-        return `map<${values.reduce((left, right) => join(left, right), "nil")}>`;
+        if (values.length === 0) return `map<${ANY}>`;
+        return `map<${values.reduce((left, right) => join(left, right), ANY)}>`;
       }
       case "Index": {
         const object = this.expression(node.object);
@@ -293,7 +296,7 @@ class Checker {
     if (operator === "+") {
       if (left === ANY || right === ANY) return ANY;
       if (left === "number" && right === "number") return "number";
-      if (left === "string" && right === "string") return "string";
+      if (left === "string" || right === "string") return "string";
       if (isList(left) && isList(right)) return `list<${join(inner(left), inner(right))}>`;
       throw new CheckError(`cannot add ${describe(left)} and ${describe(right)}`, node.line);
     }
