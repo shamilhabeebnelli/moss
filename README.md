@@ -56,8 +56,37 @@ Values are numbers, strings, booleans, nil, lists, maps and functions. Functions
 close over the scope they were made in, which is what makes `counter` work: each call to `counter` gets
 its own `n`.
 
-Built in: `len`, `str`, `num`, `type`, `push`, `pop`, `keys`, `has`, `split`, `join`, `upper`, `lower`,
-`print`.
+Built in:
+
+- text: `len`, `str`, `split`, `join`, `upper`, `lower`, `trim`, `contains`, `replace`, `slice`
+- numbers: `num`, `abs`, `floor`, `ceil`, `round`, `sqrt`, `min`, `max`
+- lists and maps: `push`, `pop`, `keys`, `has`, `sort`, `reverse`, `sum`, `type`
+- data: `json_parse`, `json_stringify`
+- web: `serve`, `text`, `html`, `json`, `status`, `redirect`, `query`
+- `print`
+
+## A web program
+
+`examples/webapp.moss` is a small site: routes, a layout function, a counter, JSON at `/api`, and a 404.
+
+```
+fn handle(req) {
+  if (req.path == "/") { return html("<h1>home</h1>"); }
+  if (req.path == "/greet") { return html("<p>hello, " + query(req, "name", "stranger") + "</p>"); }
+  if (req.path == "/api") { return json({ok: true}); }
+  return status(404, text("not found"));
+}
+
+serve(8080, handle);
+```
+
+```
+node bin/moss.js --serve examples/webapp.moss
+```
+
+A handler receives a map with `method`, `path`, `query`, `headers` and `body`, and returns a map with
+`status`, `body` and `type`. `text`, `html`, `json`, `status` and `redirect` build those maps so handlers
+stay readable.
 
 ## How it works
 
@@ -87,7 +116,7 @@ node bin/moss.js            # repl
 
 ## Tests
 
-40 tests, and they are the point:
+49 tests, and they are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -100,6 +129,11 @@ node bin/moss.js            # repl
   returns a value produces a warning instead of a surprise nil.
 - **Errors**: a runtime type error names the line, a parse error names the line, calling a number fails
   with a message a person can read.
+- **The standard library**: JSON round trips, number and string helpers, list sorting and summing, and
+  each helper failing with its own message when handed the wrong type.
+- **The web layer**: a real HTTP test that spawns the server, fetches `/`, a query string, a JSON
+  endpoint with its status code, and a 404, plus a program that never calls `serve` exiting with a
+  message instead of hanging.
 
 Two bugs the tests caught, worth naming because they are the kind that hide:
 
@@ -118,7 +152,11 @@ Two bugs the tests caught, worth naming because they are the kind that hide:
   function is not arity checked.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
 - **No exceptions.** There is no `try`, no `throw`; errors stop the program with a line number.
-- **No modules or imports.** One file per program, plus the builtins.
+- **No modules or imports.** One file per program, plus the builtins. This is the biggest gap for
+  libraries: a library today is a set of builtins, not a file you can import.
+- **The web server is single threaded and blocking.** One request at a time, no `await`, no streaming,
+  no TLS, no cookies, no sessions, no uploads beyond a request body read into memory. It is enough to
+  serve a small site and not enough to serve a busy one.
 - **Recursion is limited by the host stack.** Deep recursion fails with a JavaScript stack overflow
   rather than a moss error.
 - **No garbage collector of its own.** It relies on the host's; a long-running program that drops lists

@@ -234,7 +234,7 @@ class Compiler {
     this.emit("NIL", null, node.line);
     this.emit("RETURN", null, node.line);
     const fn = { name: name || "<lambda>", arity: node.params.length, params: node.params,
-                 code: this.code, lines: this.lines };
+                 code: this.code, lines: this.lines, constants: this.constants };
     this.code = savedCode;
     this.lines = savedLines;
     this.scopes = savedScopes;

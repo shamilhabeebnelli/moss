@@ -81,7 +81,29 @@ const equal = (left, right) => {
   return left === right;
 };
 
-export function createBuiltins(output) {
+const toJs = (value) => {
+  if (value === null || value === undefined) return null;
+  if (isList(value)) return value.map(toJs);
+  if (isMap(value)) {
+    const object = {};
+    for (const [key, item] of value) object[String(key)] = toJs(item);
+    return object;
+  }
+  return value;
+};
+
+const fromJs = (value) => {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.map(fromJs);
+  if (typeof value === "object") {
+    const map = new Map();
+    for (const [key, item] of Object.entries(value)) map.set(key, fromJs(item));
+    return map;
+  }
+  return value;
+};
+
+export function createBuiltins(output, host = null) {
   const builtins = new Map();
   const define = (name, arity, fn) => {
     builtins.set(name, { __mossFunction: true, builtin: true, name, arity, fn });
@@ -160,18 +182,130 @@ export function createBuiltins(output) {
     return null;
   });
 
+  define("json_parse", 1, (args, line) => {
+    const [text] = args;
+    if (!isString(text)) throw new RuntimeError("json_parse() needs a string", line);
+    try {
+      return fromJs(JSON.parse(text));
+    } catch (error) {
+      throw new RuntimeError(`json_parse() could not read that: ${error.message}`, line);
+    }
+  });
+
+  define("json_stringify", 1, (args) => JSON.stringify(toJs(args[0])));
+
+  define("abs", 1, (args, line) => {
+    if (!isNumber(args[0])) throw new RuntimeError("abs() needs a number", line);
+    return Math.abs(args[0]);
+  });
+  define("floor", 1, (args, line) => {
+    if (!isNumber(args[0])) throw new RuntimeError("floor() needs a number", line);
+    return Math.floor(args[0]);
+  });
+  define("ceil", 1, (args, line) => {
+    if (!isNumber(args[0])) throw new RuntimeError("ceil() needs a number", line);
+    return Math.ceil(args[0]);
+  });
+  define("round", 1, (args, line) => {
+    if (!isNumber(args[0])) throw new RuntimeError("round() needs a number", line);
+    return Math.round(args[0]);
+  });
+  define("sqrt", 1, (args, line) => {
+    if (!isNumber(args[0]) || args[0] < 0) throw new RuntimeError("sqrt() needs a number that is not negative", line);
+    return Math.sqrt(args[0]);
+  });
+  define("min", 2, (args, line) => {
+    if (!isNumber(args[0]) || !isNumber(args[1])) throw new RuntimeError("min() needs two numbers", line);
+    return Math.min(args[0], args[1]);
+  });
+  define("max", 2, (args, line) => {
+    if (!isNumber(args[0]) || !isNumber(args[1])) throw new RuntimeError("max() needs two numbers", line);
+    return Math.max(args[0], args[1]);
+  });
+
+  define("trim", 1, (args, line) => {
+    if (!isString(args[0])) throw new RuntimeError("trim() needs a string", line);
+    return args[0].trim();
+  });
+  define("contains", 2, (args, line) => {
+    const [text, part] = args;
+    if (!isString(text) || !isString(part)) throw new RuntimeError("contains() needs two strings", line);
+    return text.includes(part);
+  });
+  define("replace", 3, (args, line) => {
+    const [text, from, to] = args;
+    if (!isString(text) || !isString(from) || !isString(to)) throw new RuntimeError("replace() needs three strings", line);
+    return text.split(from).join(to);
+  });
+  define("slice", 3, (args, line) => {
+    const [value, start, end] = args;
+    if (!isNumber(start) || !isNumber(end)) throw new RuntimeError("slice() needs numbers for start and end", line);
+    if (isString(value) || isList(value)) return value.slice(start, end);
+    throw new RuntimeError(`slice() cannot cut a ${typeName(value)}`, line);
+  });
+  define("sort", 1, (args, line) => {
+    const [list] = args;
+    if (!isList(list)) throw new RuntimeError("sort() needs a list", line);
+    return list.slice().sort((left, right) => {
+      if (isNumber(left) && isNumber(right)) return left - right;
+      return formatValue(left) < formatValue(right) ? -1 : formatValue(left) > formatValue(right) ? 1 : 0;
+    });
+  });
+  define("reverse", 1, (args, line) => {
+    const [list] = args;
+    if (!isList(list)) throw new RuntimeError("reverse() needs a list", line);
+    return list.slice().reverse();
+  });
+  define("sum", 1, (args, line) => {
+    const [list] = args;
+    if (!isList(list)) throw new RuntimeError("sum() needs a list", line);
+    return list.reduce((total, item) => {
+      if (!isNumber(item)) throw new RuntimeError("sum() needs a list of numbers", line);
+      return total + item;
+    }, 0);
+  });
+
+  define("text", 1, (args) => new Map([["status", 200], ["body", formatValue(args[0])], ["type", "text/plain; charset=utf-8"]]));
+  define("html", 1, (args) => new Map([["status", 200], ["body", formatValue(args[0])], ["type", "text/html; charset=utf-8"]]));
+  define("json", 1, (args) => new Map([["status", 200], ["body", JSON.stringify(toJs(args[0]))], ["type", "application/json"]]));
+  define("redirect", 1, (args) => new Map([["status", 302], ["body", ""], ["type", "text/plain"], ["location", formatValue(args[0])]]));
+  define("status", 2, (args, line) => {
+    const [code, response] = args;
+    if (!isNumber(code)) throw new RuntimeError("status() needs a number and a response", line);
+    if (!isMap(response)) throw new RuntimeError("status() needs a number and a response", line);
+    const copy = new Map(response);
+    copy.set("status", code);
+    return copy;
+  });
+  define("query", 3, (args, line) => {
+    const [request, name, fallback] = args;
+    if (!isMap(request)) throw new RuntimeError("query() needs a request", line);
+    const values = request.get("query");
+    if (isMap(values) && values.has(name)) return values.get(name);
+    return fallback;
+  });
+
+  define("serve", 2, (args, line) => {
+    const [port, handler] = args;
+    if (!isNumber(port)) throw new RuntimeError("serve() needs a port number", line);
+    if (!isFunction(handler)) throw new RuntimeError("serve() needs a handler function", line);
+    if (!host) throw new RuntimeError("serve() needs the moss server: run node bin/moss.js --serve yourfile.moss", line);
+    host.onServe(port, handler);
+    return null;
+  });
+
   return builtins;
 }
 
 export function run(bytecode, options = {}) {
   const output = options.output || [];
   const maxSteps = options.maxSteps || 5_000_000;
-  const { constants } = bytecode;
+  let constants = bytecode.constants;
   let code = bytecode.code;
   let lines = bytecode.lines;
   const stack = [];
   const globals = new Environment();
-  const builtins = createBuiltins(output);
+  const builtins = createBuiltins(output, options.host || null);
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let environment = globals;
@@ -302,6 +436,10 @@ export function run(bytecode, options = {}) {
         break;
       case "CLOSURE": {
         const fn = constants[operand];
+        if (fn.__mossFunction) {
+          stack.push(fn);
+          break;
+        }
         stack.push({ ...fn, __mossFunction: true, closure: environment });
         break;
       }
@@ -316,12 +454,13 @@ export function run(bytecode, options = {}) {
         if (args.length !== callee.arity) {
           throw new RuntimeError(`${callee.name} takes ${callee.arity} argument(s) and got ${args.length}`, line);
         }
-        frames.push({ code, lines, pointer, environment });
+        frames.push({ code, lines, constants, pointer, environment });
         const scope = new Environment(callee.closure || globals);
         callee.params.forEach((param, index) => scope.define(param, args[index]));
         environment = scope;
         code = callee.code;
         lines = callee.lines;
+        constants = callee.constants || constants;
         pointer = 0;
         break;
       }
@@ -335,6 +474,7 @@ export function run(bytecode, options = {}) {
         }
         code = frame.code;
         lines = frame.lines;
+        constants = frame.constants;
         pointer = frame.pointer;
         environment = frame.environment;
         stack.push(value);
@@ -418,5 +558,23 @@ export function run(bytecode, options = {}) {
     }
   }
 
-  return { output, stack };
+  return { output, stack, globals };
+}
+
+export function callFunction(fn, args, options = {}) {
+  const code = [["CLOSURE", 0]];
+  const constants = [fn];
+  for (const arg of args) {
+    code.push(["CONST", constants.length]);
+    constants.push(arg);
+  }
+  code.push(["CALL", args.length], ["HALT"]);
+  const result = run({ code, constants, lines: new Array(code.length).fill(0) }, options);
+  return result.stack[result.stack.length - 1];
+}
+
+export function createGlobals(output, host = null) {
+  const globals = new Environment();
+  for (const [name, fn] of createBuiltins(output, host)) globals.define(name, fn);
+  return globals;
 }

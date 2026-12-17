@@ -6,10 +6,11 @@ export class CheckError extends Error {
   }
 }
 
-const BUILTIN_ARITY = new Map([
-  ["len", 1], ["str", 1], ["num", 1], ["type", 1], ["push", 2], ["pop", 1], ["keys", 1],
-  ["has", 2], ["split", 2], ["join", 2], ["upper", 1], ["lower", 1], ["print", 1],
-]);
+import { createBuiltins } from "./vm.js";
+
+const BUILTIN_ARITY = new Map(
+  [...createBuiltins([]).entries()].map(([name, builtin]) => [name, builtin.arity]),
+);
 
 class Scope {
   constructor(parent = null) {
