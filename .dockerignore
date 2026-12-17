@@ -1,0 +1,8 @@
+.git
+node_modules
+moss_modules
+rust
+test
+bench
+downloads
+*.png
