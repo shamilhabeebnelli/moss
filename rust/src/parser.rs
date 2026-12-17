@@ -404,6 +404,11 @@ impl Parser {
                 expression = Expr::Member { object: Box::new(expression), name };
                 continue;
             }
+            if self.check_operator("?") {
+                self.advance();
+                expression = Expr::Try(Box::new(expression));
+                continue;
+            }
             return Ok(expression);
         }
     }
@@ -433,6 +438,28 @@ impl Parser {
             Token::Name(name) => {
                 self.advance();
                 Ok(Expr::Name(name))
+            }
+            Token::Keyword(word) if word == "fn" => {
+                self.advance();
+                self.expect_operator("(")?;
+                let mut params = Vec::new();
+                while !self.check_operator(")") {
+                    params.push(self.take_name()?);
+                    if self.check_operator(":") {
+                        self.advance();
+                        self.skip_type()?;
+                    }
+                    if self.check_operator(",") {
+                        self.advance();
+                    }
+                }
+                self.expect_operator(")")?;
+                if self.check_operator("->") {
+                    self.advance();
+                    self.skip_type()?;
+                }
+                let body = self.block()?;
+                Ok(Expr::Lambda { params, body })
             }
             Token::Operator(op) if op == "(" => {
                 self.advance();

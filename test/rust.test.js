@@ -24,7 +24,6 @@ const unsupported = (path) => {
   const source = readFileSync(path, "utf8");
   if (/heap_stats|gc\(/.test(source)) return "collector";
   if (/http_get|http_post|env\(|serve\(|serve_routes\(/.test(source)) return "host calls";
-  if (/\bok\(|\berr\(|\?;/.test(source)) return "results";
   return null;
 };
 

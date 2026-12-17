@@ -141,8 +141,11 @@ enum Flow {
     Continue,
 }
 
+const PROPAGATE: &str = "\u{1}propagate";
+
 pub struct Machine {
     pub output: Vec<String>,
+    propagated: Option<Value>,
     globals: Rc<RefCell<Env>>,
     base: PathBuf,
     modules: HashMap<PathBuf, Value>,
@@ -150,7 +153,7 @@ pub struct Machine {
 
 impl Machine {
     pub fn new(base: PathBuf) -> Self {
-        Machine { output: Vec::new(), globals: Env::new(None), base, modules: HashMap::new() }
+        Machine { output: Vec::new(), propagated: None, globals: Env::new(None), base, modules: HashMap::new() }
     }
 
     fn resolve(&self, path: &str) -> PathBuf {
@@ -355,6 +358,33 @@ impl Machine {
                 }
                 Ok(Value::Map(Rc::new(RefCell::new(values))))
             }
+            Expr::Try(inner) => {
+                let value = self.evaluate(inner, scope)?;
+                match &value {
+                    Value::Map(entries) => {
+                        let entries = entries.borrow();
+                        match entries.get("ok") {
+                            Some(Value::Bool(true)) => Ok(entries.get("value").unwrap_or(Value::Nil)),
+                            Some(Value::Bool(false)) => {
+                                drop(entries);
+                                self.propagated = Some(value);
+                                Err(PROPAGATE.to_string())
+                            }
+                            _ => Err("? needs a result value".to_string()),
+                        }
+                    }
+                    _ => Err("? needs a result value".to_string()),
+                }
+            }
+            Expr::Lambda { params, body } => {
+                let function = Function {
+                    name: "<lambda>".to_string(),
+                    params: params.clone(),
+                    body: body.clone(),
+                    closure: scope,
+                };
+                Ok(Value::Function(Rc::new(function)))
+            }
             Expr::Range { from, to } => {
                 let start = match self.evaluate(from, scope.clone())? {
                     Value::Number(number) => number as i64,
@@ -478,9 +508,11 @@ impl Machine {
                 for (index, param) in function.params.iter().enumerate() {
                     Env::define(&scope, param, args[index].clone());
                 }
-                match self.run_in(&function.body, scope)? {
-                    Flow::Return(value) => Ok(value),
-                    _ => Ok(Value::Nil),
+                match self.run_in(&function.body, scope) {
+                    Ok(Flow::Return(value)) => Ok(value),
+                    Ok(_) => Ok(Value::Nil),
+                    Err(error) if error == PROPAGATE => Ok(self.propagated.take().unwrap_or(Value::Nil)),
+                    Err(error) => Err(error),
                 }
             }
             other => Err(format!("cannot call a {other}")),
@@ -616,6 +648,63 @@ impl Machine {
                 (Value::Text(text), Value::Text(from), Value::Text(to)) => Ok(Value::Text(text.replace(from.as_str(), to))),
                 _ => Err("replace() needs three pieces of text".to_string()),
             },
+            "ok" => Ok(result_value(true, args[0].clone())),
+            "err" => match &args[0] {
+                Value::Text(message) => Ok(result_value(false, Value::Text(message.clone()))),
+                other => Err(format!("err() needs a message string, got a {other}")),
+            },
+            "is_ok" => Ok(Value::Bool(match &args[0] {
+                Value::Map(entries) => matches!(entries.borrow().get("ok"), Some(Value::Bool(true))),
+                _ => return Err("is_ok() needs a result".to_string()),
+            })),
+            "is_err" => Ok(Value::Bool(match &args[0] {
+                Value::Map(entries) => !matches!(entries.borrow().get("ok"), Some(Value::Bool(true))),
+                _ => return Err("is_err() needs a result".to_string()),
+            })),
+            "unwrap" => match &args[0] {
+                Value::Map(entries) => {
+                    let entries = entries.borrow();
+                    match entries.get("ok") {
+                        Some(Value::Bool(true)) => Ok(entries.get("value").unwrap_or(Value::Nil)),
+                        _ => Err(format!("unwrap() on an error: {}", entries.get("error").map(|value| value.to_string()).unwrap_or_default())),
+                    }
+                }
+                _ => Err("unwrap() needs a result".to_string()),
+            },
+            "unwrap_or" => match &args[0] {
+                Value::Map(entries) => {
+                    let entries = entries.borrow();
+                    match entries.get("ok") {
+                        Some(Value::Bool(true)) => Ok(entries.get("value").unwrap_or(Value::Nil)),
+                        _ => Ok(args[1].clone()),
+                    }
+                }
+                _ => Err("unwrap_or() needs a result".to_string()),
+            },
+            "error_of" => match &args[0] {
+                Value::Map(entries) => {
+                    let entries = entries.borrow();
+                    match entries.get("ok") {
+                        Some(Value::Bool(true)) => Ok(Value::Nil),
+                        _ => Ok(entries.get("error").unwrap_or(Value::Nil)),
+                    }
+                }
+                _ => Err("error_of() needs a result".to_string()),
+            },
+            "parse_number" => match &args[0] {
+                Value::Number(number) => Ok(result_value(true, Value::Number(*number))),
+                Value::Text(text) => {
+                    let clean = text.trim();
+                    if clean.is_empty() {
+                        return Ok(result_value(false, Value::Text("there is no number here".to_string())));
+                    }
+                    match clean.parse::<f64>() {
+                        Ok(number) => Ok(result_value(true, Value::Number(number))),
+                        Err(_) => Ok(result_value(false, Value::Text(format!("{text:?} is not a number")))),
+                    }
+                }
+                other => Ok(result_value(false, Value::Text(format!("cannot read a {other} as a number")))),
+            },
             "clock" => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -642,6 +731,13 @@ impl Machine {
     }
 }
 
+fn result_value(ok: bool, inner: Value) -> Value {
+    let mut map = MapValue::new();
+    map.set("ok".to_string(), Value::Bool(ok));
+    map.set(if ok { "value" } else { "error" }.to_string(), inner);
+    Value::Map(Rc::new(RefCell::new(map)))
+}
+
 fn compare_pair(args: &[Value], smallest: bool) -> Result<Value, String> {
     let (left, right) = match (&args[0], &args[1]) {
         (Value::Number(a), Value::Number(b)) => (*a, *b),
@@ -662,7 +758,8 @@ fn is_builtin(name: &str) -> bool {
         name,
         "len" | "str" | "num" | "push" | "pop" | "keys" | "has" | "split" | "join" | "upper" | "lower"
             | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt" | "slice" | "sort"
-            | "reverse" | "sum" | "min" | "max" | "replace" | "clock" | "type"
+            | "reverse" | "sum" | "min" | "max" | "replace" | "clock" | "type" | "ok" | "err" | "is_ok"
+            | "is_err" | "unwrap" | "unwrap_or" | "error_of" | "parse_number"
     )
 }
 
@@ -695,6 +792,14 @@ fn builtin_name(name: &str) -> &'static str {
         "replace" => "replace",
         "clock" => "clock",
         "type" => "type",
+        "ok" => "ok",
+        "err" => "err",
+        "is_ok" => "is_ok",
+        "is_err" => "is_err",
+        "unwrap" => "unwrap",
+        "unwrap_or" => "unwrap_or",
+        "error_of" => "error_of",
+        "parse_number" => "parse_number",
         _ => "len",
     }
 }

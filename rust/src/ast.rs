@@ -16,6 +16,8 @@ pub enum Expr {
     MemberAssign { object: Box<Expr>, name: String, value: Box<Expr> },
     Assign { name: String, value: Box<Expr> },
     Range { from: Box<Expr>, to: Box<Expr> },
+    Try(Box<Expr>),
+    Lambda { params: Vec<String>, body: Vec<Stmt> },
 }
 
 #[derive(Debug, Clone)]

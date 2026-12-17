@@ -110,7 +110,7 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
             index += 2;
             continue;
         }
-        if "+-*/%(){}[],:;<>!=.".contains(character) {
+        if "+-*/%(){}[],:;<>!=.?".contains(character) {
             tokens.push(TokenAt { token: Token::Operator(character.to_string()), line });
             index += 1;
             continue;
