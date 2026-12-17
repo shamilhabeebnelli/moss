@@ -1,0 +1,15 @@
+{
+  "name": "moss-lang",
+  "version": "0.1.0",
+  "description": "A small programming language with a bytecode compiler and a stack VM",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "author": "Shamil Habeeb Nelli <shamilhabeeb5@gmail.com>",
+  "main": "src/moss.js",
+  "bin": { "moss": "./bin/moss.js" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "repl": "node bin/moss.js"
+  },
+  "engines": { "node": ">=20" }
+}

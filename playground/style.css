@@ -1,0 +1,28 @@
+:root {
+  --paper: #f4f1e8;
+  --ink: #1b1a17;
+  --muted: #6b6459;
+  --line: #dcd3c1;
+  --accent: #2b6b4f;
+  --warn: #a13a1c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 "Iowan Old Style", Georgia, serif; }
+.bar { display: flex; align-items: baseline; gap: 14px; padding: 18px 26px; border-bottom: 1px solid var(--line); }
+.mark { font: 700 22px/1 "Helvetica Neue", Arial, sans-serif; letter-spacing: -0.03em; }
+.sub { color: var(--muted); font: 13px/1 "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; letter-spacing: 0.1em; }
+main { max-width: 1100px; margin: 0 auto; padding: 22px; }
+.grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; }
+.pane { background: #fffdf7; border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-height: 460px; }
+.pane header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.pane h2 { margin: 0; font: 600 12px/1 "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+textarea { flex: 1; border: 0; background: transparent; padding: 14px; font: 14px/1.7 "SF Mono", Menlo, Consolas, monospace; resize: none; outline: none; color: var(--ink); }
+.output { flex: 1; margin: 0; padding: 14px; font: 14px/1.7 "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; color: #24352c; }
+.output .error { color: var(--warn); }
+.runrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--line); }
+button { border: 1px solid var(--line); background: #fffdf7; color: var(--ink); padding: 7px 14px; border-radius: 4px; font: 600 12px/1 "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+button.primary { background: var(--accent); color: #f4f1e8; border-color: var(--accent); }
+select { border: 1px solid var(--line); background: #fffdf7; padding: 4px 6px; border-radius: 4px; font: 12px/1 "Helvetica Neue", Arial, sans-serif; }
+.status { color: var(--muted); font: 12px/1 "Helvetica Neue", Arial, sans-serif; }
+.foot { text-align: center; color: var(--muted); font: 12px/1.5 "Helvetica Neue", Arial, sans-serif; padding: 22px; border-top: 1px solid var(--line); }
+@media (max-width: 820px) { .grid { grid-template-columns: 1fr; } .pane { min-height: 340px; } }

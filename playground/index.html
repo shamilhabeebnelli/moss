@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moss playground</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <span class="mark">moss</span>
+  <span class="sub">a small language, compiled and run in your browser</span>
+</header>
+<main>
+  <div class="grid">
+    <section class="pane">
+      <header><h2>program</h2>
+        <select id="examples" aria-label="examples">
+          <option value="basics">basics</option>
+          <option value="fib">recursion</option>
+          <option value="closures">closures</option>
+          <option value="collections">lists and maps</option>
+          <option value="strings">strings</option>
+        </select>
+      </header>
+      <textarea id="code" spellcheck="false" aria-label="moss program"></textarea>
+      <div class="runrow">
+        <button id="run" class="primary">run</button>
+        <span id="status" class="status">ready</span>
+      </div>
+    </section>
+    <section class="pane">
+      <header><h2>output</h2></header>
+      <pre id="output" class="output"></pre>
+    </section>
+  </div>
+</main>
+<footer class="foot">moss: lexer, parser, bytecode compiler and stack VM in one small package. Free software under the GPL-3.0.</footer>
+<script type="module" src="playground.js"></script>
+</body>
+</html>
