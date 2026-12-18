@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parse } from "../src/parser.js";
 import { format } from "../src/format.js";
 
-const roots = ["examples", "lib", "test/programs", "grammars"];
+const roots = ["examples", "lib", "test/programs", "grammars", "selfhost"];
 
 const strip = (node) => {
   if (Array.isArray(node)) return node.map(strip);

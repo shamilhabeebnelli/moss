@@ -1,0 +1,174 @@
+module lexer;
+
+export fn keywords() {
+  return ["let", "fn", "return", "if", "else", "while", "for", "in", "true", "false", "nil", "and", "or", "not", "break", "continue", "print", "use", "module", "export", "import", "as"];
+}
+
+fn two_char_operators() {
+  return ["==", "!=", "<=", ">=", "&&", "||", "..", "->"];
+}
+
+fn single_char_operators() {
+  return "+-*/%(){}[],:;<>!=.?";
+}
+
+fn is_digit(c) {
+  return c >= "0" and c <= "9";
+}
+
+fn is_alpha(c) {
+  return c >= "a" and c <= "z" or c >= "A" and c <= "Z" or c == "_";
+}
+
+fn is_space(c) {
+  return c == " " or c == "\t" or c == "\n" or c == "\r";
+}
+
+fn at(source, index) {
+  if (index < 0 or index >= len(source)) {
+    return "";
+  }
+  return slice(source, index, index + 1);
+}
+
+fn token(kind, value, line, column) {
+  return { type: kind, value: value, line: line, column: column };
+}
+
+fn in_list(items, value) {
+  for (item in items) {
+    if (item == value) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn escapes() {
+  return { n: "\n", t: "\t", r: "\r", "0": "\0", "\\": "\\", "\"": "\"", "'": "'" };
+}
+
+export fn tokenize(source) {
+  let tokens = [];
+  let index = 0;
+  let line = 1;
+  let column = 1;
+  let length = len(source);
+  let words = keywords();
+  let operators = two_char_operators();
+  let table = escapes();
+  while (index < length) {
+    let c = at(source, index);
+    if (is_space(c)) {
+      index = index + 1;
+      if (c == "\n") {
+        line = line + 1;
+        column = 1;
+      } else {
+        column = column + 1;
+      }
+      continue;
+    }
+    if (c == "/" and at(source, index + 1) == "/" or c == "#" and at(source, index + 1) == "!") {
+      while (index < length and at(source, index) != "\n") {
+        index = index + 1;
+        column = column + 1;
+      }
+      continue;
+    }
+    let start_line = line;
+    let start_column = column;
+    if (is_digit(c) or c == "." and is_digit(at(source, index + 1))) {
+      let text = "";
+      while (index < length and is_digit(at(source, index))) {
+        text = text + at(source, index);
+        index = index + 1;
+        column = column + 1;
+      }
+      if (at(source, index) == "." and at(source, index + 1) != "." and is_digit(at(source, index + 1))) {
+        text = text + at(source, index);
+        index = index + 1;
+        column = column + 1;
+        while (index < length and is_digit(at(source, index))) {
+          text = text + at(source, index);
+          index = index + 1;
+          column = column + 1;
+        }
+      }
+      push(tokens, token("number", num(text), start_line, start_column));
+      continue;
+    }
+    if (is_alpha(c)) {
+      let text = "";
+      while (index < length and (is_alpha(at(source, index)) or is_digit(at(source, index)))) {
+        text = text + at(source, index);
+        index = index + 1;
+        column = column + 1;
+      }
+      if (in_list(words, text)) {
+        push(tokens, token("keyword", text, start_line, start_column));
+      } else {
+        push(tokens, token("name", text, start_line, start_column));
+      }
+      continue;
+    }
+    if (c == "\"" or c == "'") {
+      let quote_char = c;
+      index = index + 1;
+      column = column + 1;
+      let text = "";
+      let closed = false;
+      while (index < length) {
+        let next = at(source, index);
+        index = index + 1;
+        column = column + 1;
+        if (next == quote_char) {
+          closed = true;
+          break;
+        }
+        if (next == "\n") {
+          return err("unterminated string at " + str(start_line) + ":" + str(start_column));
+        }
+        if (next == "\\") {
+          if (index == length) {
+            return err("unknown escape \\undefined at " + str(line) + ":" + str(column));
+          }
+          let escape = at(source, index);
+          index = index + 1;
+          column = column + 1;
+          if (escape == "\n") {
+            line = line + 1;
+            column = 1;
+          }
+          if (!has(table, escape)) {
+            return err("unknown escape \\" + escape + " at " + str(line) + ":" + str(column - 1));
+          }
+          text = text + table[escape];
+          continue;
+        }
+        text = text + next;
+      }
+      if (!closed) {
+        return err("unterminated string at " + str(start_line) + ":" + str(start_column));
+      }
+      push(tokens, token("string", text, start_line, start_column));
+      continue;
+    }
+    let pair = c + at(source, index + 1);
+    if (in_list(operators, pair)) {
+      index = index + 2;
+      column = column + 2;
+      push(tokens, token("operator", pair, start_line, start_column));
+      continue;
+    }
+    if (contains(single_char_operators(), c)) {
+      index = index + 1;
+      column = column + 1;
+      push(tokens, token("operator", c, start_line, start_column));
+      continue;
+    }
+    return err("unexpected character " + c + " at " + str(start_line) + ":" + str(start_column));
+  }
+  push(tokens, token("eof", nil, line, column));
+  return ok(tokens);
+}

@@ -10,8 +10,7 @@ used. Nothing is coerced silently.
 ## 1. Source
 
 A program is UTF-8 text. Statements end with `;`. Blocks are braces. Newlines and spaces separate tokens
-and are otherwise ignored. There are no comments: the language has none, by choice, so a file says only
-what it does.
+and are otherwise ignored. `//` and `#!` skip the rest of the line.
 
 ### 1.1 Tokens
 
@@ -205,6 +204,8 @@ hanging.
   `headers` and `body`. The default timeout is 65 seconds.
 - `parse_json(text)` returns `result<any>`.
 - `env(name)` reads an environment variable, or `nil` when it is not set.
+- `read_file(path)` returns a file as text when run from the JavaScript CLI, or in a host that supplies file access.
+- `args()` returns the words passed after the file name on the JavaScript command line, or the arguments supplied by the host.
 
 `lib/telegram.moss` is a working Telegram client built on those three, and `examples/telegram_bot.moss`
 is a bot built on that.
@@ -237,7 +238,6 @@ bumps the patch number. Releases are git tags named `v<version>`.
 
 ## 14. What is not in the language
 
-- No comments, by choice.
 - No classes or interfaces: maps and functions are the way to build things.
 - No exceptions: failures are values.
 - No implicit conversions between numbers and strings in arithmetic.

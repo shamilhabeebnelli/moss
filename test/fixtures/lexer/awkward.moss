@@ -1,0 +1,10 @@
+#!/usr/bin/env moss
+// a comment that is skipped
+let total = 0;
+let text = "tab\there and a quote \" inside";
+let other = 'single quoted with \\ backslash';
+let ratio = .5;
+let half = 12.25;
+let range = 0..3;
+while (total < 10) { total = total + 1; }
+print text + other;

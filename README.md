@@ -482,7 +482,7 @@ command to put in front of a commit.
 
 ## Tests
 
-210 tests, and they are the point:
+These tests are the point:
 
 - **Twenty golden programs** with exact expected output: arithmetic and precedence, strings, booleans,
   loops, ranges, list iteration, recursion, closures, list and map mutation, `break`/`continue`, nil and
@@ -521,6 +521,9 @@ command to put in front of a commit.
 - **The formatter**: every `.moss` file in the repo formatted and compared as a program tree, a second
   pass changing nothing, precedence parentheses added only where they are needed, and a deliberately
   messy file coming out in the canonical layout.
+- **The lexer written in moss**: the same tokens as the reference lexer on every `.moss` file in
+  `examples`, `lib` and `selfhost`, the same refusal of a bad character and of an unterminated string, and awkward input (shebang,
+  comments, both quote styles, escapes, `.5`, `12.25`, `..`) surviving the trip.
 - **The example service**: started for real, then every route checked, including a note created through
   a POST, an unknown id answering 404, a body that is not JSON answering 400, a note without text
   answering 400, and a route that does not exist answering 404.
@@ -551,6 +554,26 @@ curl -s "localhost:8260/note?id=1"
 ```
 
 `test/service.test.js` starts it and checks every route, including the two 400s and the 404.
+
+## Writing the compiler in moss
+
+`selfhost/lexer.moss` is the lexer written in moss: it turns source text into the same tokens the
+reference lexer produces, including line and column, number parsing, both quote styles with their
+escapes, comments and shebang lines. `selfhost/tokenize.moss` prints them as JSON.
+
+```
+node bin/moss.js selfhost/tokenize.moss examples/service.moss
+```
+
+`test/selfhost-lexer.test.js` runs it over every `.moss` file in `examples`, `lib` and `selfhost` and
+compares the tokens with `src/lexer.js` token for token. It also checks that both refuse the same bad
+character and the same unterminated string. This is the first piece of the compiler that will be written
+in moss rather than JavaScript.
+
+The command uses two JavaScript CLI built-ins: `read_file(path)` reads a UTF-8 file and `args()` returns
+the arguments passed after the file name. The lexer itself takes source text and needs neither built-in.
+The Rust engine also runs the lexer module against an ASCII fixture and checks its output against the
+reference token stream. Full Rust parity, parsing and code generation in moss are still ahead.
 
 ## The specification
 

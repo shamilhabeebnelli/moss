@@ -199,6 +199,16 @@ export function createBuiltins(output, host = null, controls = null) {
     }
   });
 
+  define("read_file", 1, (args, line) => {
+    if (!isString(args[0])) throw new RuntimeError("read_file() needs a path in quotes", line);
+    if (!controls?.readFile) throw new RuntimeError("read_file() needs a host with file access", line);
+    try {
+      return controls.readFile(args[0]);
+    } catch (error) {
+      throw new RuntimeError(`cannot read ${args[0]}: ${error.message}`, line);
+    }
+  });
+  define("args", 0, () => [...(controls?.argv || [])]);
   define("sleep", 1, (args, line) => {
     const milliseconds = args[0];
     if (!isNumber(milliseconds) || milliseconds < 0) throw new RuntimeError("sleep() needs a number of milliseconds", line);
@@ -468,7 +478,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile, argv: options.argv });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;

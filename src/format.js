@@ -185,7 +185,17 @@ function wrap(text, precedence, minimum) {
 }
 
 function quote(text) {
-  return JSON.stringify(text);
+  let out = "";
+  for (const character of text) {
+    if (character === "\\") out += "\\\\";
+    else if (character === "\"") out += "\\\"";
+    else if (character === "\n") out += "\\n";
+    else if (character === "\t") out += "\\t";
+    else if (character === "\r") out += "\\r";
+    else if (character === "\0") out += "\\0";
+    else out += character;
+  }
+  return `"${out}"`;
 }
 
 function literal(value) {

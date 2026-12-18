@@ -47,7 +47,9 @@ const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
 const command = ["get", "init", "fmt", "check", "test", "trace", "lint"].includes(args[0]) ? args[0] : null;
-const file = args.find((arg) => !arg.startsWith("--") && arg !== command);
+const workersAt = args.indexOf("--workers");
+const fileAt = args.findIndex((arg, index) => !arg.startsWith("--") && arg !== command && (workersAt < 0 || index !== workersAt + 1));
+const file = args[fileAt];
 
 if (command === "get") {
   try {
@@ -133,6 +135,7 @@ if (command === "fmt") {
     try {
       const source = readFileSync(name, "utf8");
       const formatted = format(source);
+      parse(formatted);
       if (stdout) {
         process.stdout.write(formatted);
         continue;
@@ -287,6 +290,7 @@ if (file) {
     const output = [];
     const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
+                                   readFile: (path) => readFileSync(path, "utf8"), argv: args.slice(fileAt + 1),
                                    onOutput: (line) => console.log(line),
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: 500_000_000 });
