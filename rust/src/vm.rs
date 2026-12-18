@@ -329,33 +329,42 @@ impl Machine {
         let program = parser.program()?;
         let mut resolver = Resolver::new(parser.ids_used());
         resolver.program(&program);
-        let outer = self.table.clone();
-        self.table = Rc::new(resolver.table);
+        let outer = std::mem::replace(&mut self.table, Rc::new(resolver.table));
+        let directory = resolved.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+        let parent_base = std::mem::replace(&mut self.base, directory);
         let scope = Env::new(None);
         let exports = Rc::new(RefCell::new(MapValue::new()));
         self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
-        for statement in &program {
-            match &statement.kind {
-                Stmt::ExportFunction { name, id, params, body, .. } => {
-                    let function = Function {
-                        name: name.clone(),
-                        params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
-                        body: body.clone(),
-                        closure: scope.clone(),
-                        table: self.table.clone(),
-                    };
-                    let value = Value::Function(Rc::new(function));
-                    if let Some(slot) = self.slot_of(*id) {
-                        Env::define(&scope, slot.index, value.clone());
+        let loaded = (|| -> Result<(), String> {
+            for statement in &program {
+                match &statement.kind {
+                    Stmt::ExportFunction { name, id, params, body, .. } => {
+                        let function = Function {
+                            name: name.clone(),
+                            params: params.iter().map(|(param, _, param_id)| (param.clone(), *param_id)).collect(),
+                            body: body.clone(),
+                            closure: scope.clone(),
+                            table: self.table.clone(),
+                        };
+                        let value = Value::Function(Rc::new(function));
+                        if let Some(slot) = self.slot_of(*id) {
+                            Env::define(&scope, slot.index, value.clone());
+                        }
+                        exports.borrow_mut().set(name.clone(), value);
                     }
-                    exports.borrow_mut().set(name.clone(), value);
-                }
-                _ => {
-                    self.execute(&statement.kind, scope.clone())?;
+                    _ => {
+                        self.execute(&statement.kind, scope.clone())?;
+                    }
                 }
             }
-        }
+            Ok(())
+        })();
         self.table = outer;
+        self.base = parent_base;
+        if let Err(error) = loaded {
+            self.modules.remove(&resolved);
+            return Err(error);
+        }
         let module = Value::Map(exports);
         self.modules.insert(resolved, module.clone());
         Ok(module)

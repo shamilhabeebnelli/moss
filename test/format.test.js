@@ -121,3 +121,11 @@ test("else if chains stay on one line per branch", () => {
 }
 `);
 });
+
+test("keyword map keys stay quoted after formatting", () => {
+  const original = 'let powers={"or":1,"and":2,"let":3};';
+  const formatted = format(original);
+  assert.deepEqual(strip(parse(formatted)), strip(parse(original)));
+  assert.match(formatted, /"or": 1, "and": 2, "let": 3/);
+  assert.equal(format(formatted), formatted);
+});

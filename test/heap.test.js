@@ -136,3 +136,17 @@ test("every shipped example still passes the checker", async () => {
     assert.doesNotThrow(() => compileModules(loadModules(`examples/${name}`)), `${name} does not compile`);
   }
 });
+
+test("the next collection waits for fresh allocations when the live set exceeds the starting threshold", () => {
+  const heap = new Heap(4);
+  const retained = heap.track([]);
+  for (let index = 0; index < 12; index += 1) retained.push(heap.track([index]));
+  assert.equal(heap.due(), true);
+  assert.equal(heap.collect([retained]).live, 13);
+  assert.equal(heap.due(), false);
+  for (let index = 0; index < 13; index += 1) heap.track([index]);
+  assert.equal(heap.due(), true);
+  assert.equal(heap.collect([retained]).freed, 13);
+  assert.equal(heap.collect([]).live, 0);
+  assert.equal(heap.threshold, 4);
+});

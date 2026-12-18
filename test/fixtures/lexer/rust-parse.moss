@@ -1,0 +1,13 @@
+import "../../../selfhost/parser.moss" as parser;
+
+let body = unwrap(parser.parse("let x = 2 + 3 * 4; print x;")).body;
+
+print body[0].type;
+
+print body[0].value.operator;
+
+print body[0].value.right.operator;
+
+print body[1].value.name;
+
+print error_of(parser.parse("print [1,];"));

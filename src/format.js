@@ -1,4 +1,5 @@
 import { parse } from "./parser.js";
+import { KEYWORDS } from "./lexer.js";
 
 const PRECEDENCE = new Map([
   ["or", 1], ["||", 1],
@@ -210,7 +211,7 @@ function literal(value) {
 }
 
 function key(name) {
-  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : quote(name);
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !KEYWORDS.has(name) ? name : quote(name);
 }
 
 export function format(source) {

@@ -555,25 +555,39 @@ curl -s "localhost:8260/note?id=1"
 
 `test/service.test.js` starts it and checks every route, including the two 400s and the 404.
 
-## Writing the compiler in moss
+## The compiler front end in moss
 
-`selfhost/lexer.moss` is the lexer written in moss: it turns source text into the same tokens the
-reference lexer produces, including line and column, number parsing, both quote styles with their
-escapes, comments and shebang lines. `selfhost/tokenize.moss` prints them as JSON.
+The lexer and parser are written in moss. The lexer turns text into tokens with line and column
+numbers. The parser turns those tokens into trees for expressions, statements, types, and modules.
+Neither command runs the input program or loads its imports. Both write one JSON record per file.
 
+```sh
+git clone --branch selfhost-lexer https://github.com/shamilhabeebnelli/moss.git
+cd moss
+node bin/moss.js selfhost/tokenize.moss examples/fizzbuzz.moss
+node bin/moss.js selfhost/parse.moss examples/fizzbuzz.moss selfhost/parser.moss
 ```
-node bin/moss.js selfhost/tokenize.moss examples/service.moss
+
+Only Node.js 20 or later is needed for those commands. A successful parse has `file` and `ast` fields;
+a syntax failure has `file` and `error` instead. A batch can contain both. To run the focused tests:
+
+```sh
+node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js
 ```
 
-`test/selfhost-lexer.test.js` runs it over every `.moss` file in `examples`, `lib` and `selfhost` and
-compares the tokens with `src/lexer.js` token for token. It also checks that both refuse the same bad
-character and the same unterminated string. This is the first piece of the compiler that will be written
-in moss rather than JavaScript.
+The tests compare tokens or syntax trees with the JavaScript reference across the examples, libraries,
+and the front end's own source. The parser tests also cover the benchmark programs and malformed
+syntax. With the Rust engine built, two fixtures run the same front end there, including a nested
+import and a syntax error. The tokenizer and parser command wrappers still use the JavaScript CLI
+for `read_file`, `args` and JSON output.
 
-The command uses two JavaScript CLI built-ins: `read_file(path)` reads a UTF-8 file and `args()` returns
-the arguments passed after the file name. The lexer itself takes source text and needs neither built-in.
-The Rust engine also runs the lexer module against an ASCII fixture and checks its output against the
-reference token stream. Full Rust parity, parsing and code generation in moss are still ahead.
+Parsing `selfhost/parser.moss` exposed a collector bug: once the live heap hit its original threshold,
+the VM collected on nearly every instruction. The next threshold now grows with the live set and
+shrinks again when the live set does. The parser also caught a formatter bug: quoted keyword keys
+such as `"or"` must stay quoted. There are tests for both fixes.
+
+This is a front end, not a self-hosting compiler. Checking, code generation and a full bootstrap in
+moss remain to be done.
 
 ## The specification
 

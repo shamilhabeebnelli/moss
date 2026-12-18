@@ -1,0 +1,387 @@
+module parser;
+import "./lexer.moss" as lexer;
+
+fn peek(p) {
+  return p.tokens[p.index];
+}
+
+fn advance(p) {
+  let token = peek(p);
+  if (token.type != "eof") {
+    p.index = p.index + 1;
+  }
+  return token;
+}
+
+fn at(p, kind, value) {
+  let token = peek(p);
+  return token.type == kind and (value == nil or value == token.value);
+}
+
+fn take(p, kind, value) {
+  if (at(p, kind, value)) {
+    return advance(p);
+  }
+  return nil;
+}
+
+fn failure(token, message) {
+  return err(message + " at " + str(token.line) + ":" + str(token.column));
+}
+
+fn expect(p, kind, value, message) -> result<any> {
+  let found = take(p, kind, value);
+  if (found != nil) {
+    return ok(found);
+  }
+  if (message != nil) {
+    return failure(peek(p), message);
+  }
+  if (value != nil) {
+    return failure(peek(p), "expected " + value);
+  }
+  return failure(peek(p), "expected " + kind);
+}
+
+fn punct(p, value) -> result<any> {
+  return expect(p, "operator", value, nil);
+}
+
+fn series(p, end, item) -> result<any> {
+  let items = [];
+  if (!at(p, "operator", end)) {
+    while (true) {
+      let value = item(p)?;
+      push(items, value);
+      if (take(p, "operator", ",") == nil) {
+        break;
+      }
+    }
+  }
+  return ok(items);
+}
+
+fn type_expr(p) -> result<any> {
+  let token = take(p, "keyword", "fn");
+  if (token == nil) {
+    token = expect(p, "name", nil, "expected a type name")?;
+  }
+  let parameters = [];
+  if (take(p, "operator", "<") != nil) {
+    while (true) {
+      let parameter = type_expr(p)?;
+      push(parameters, parameter);
+      if (take(p, "operator", ",") == nil) {
+        break;
+      }
+    }
+    expect(p, "operator", ">", "expected > to close the type")?;
+  }
+  if (take(p, "operator", "(") != nil) {
+    let inputs = series(p, ")", type_expr)?;
+    punct(p, ")")?;
+    expect(p, "operator", "->", "expected -> and a return type")?;
+    let returns = type_expr(p)?;
+    return ok({ type: "Type", name: "fn", args: inputs, returns: returns, line: token.line });
+  }
+  return ok({ type: "Type", name: token.value, args: parameters, line: token.line });
+}
+
+fn annotation(p, delimiter) -> result<any> {
+  if (take(p, "operator", delimiter) != nil) {
+    return type_expr(p);
+  }
+  return ok(nil);
+}
+
+fn signature(p, named) -> result<any> {
+  punct(p, "(")?;
+  let params = [];
+  let annotations = [];
+  if (!at(p, "operator", ")")) {
+    while (true) {
+      let param = expect(p, "name", nil, "expected a parameter name")?;
+      let hint = annotation(p, ":")?;
+      push(params, param.value);
+      push(annotations, hint);
+      if (take(p, "operator", ",") == nil) {
+        break;
+      }
+    }
+  }
+  let closing: any = nil;
+  if (named) {
+    closing = "expected ) after the parameters";
+  }
+  expect(p, "operator", ")", closing)?;
+  let returns = annotation(p, "->")?;
+  let body = p.block(p)?;
+  return ok({ params: params, annotations: annotations, returns: returns, body: body });
+}
+
+fn map_entry(p) -> result<any> {
+  let token = peek(p);
+  if (token.type != "name" and token.type != "string") {
+    return failure(token, "expected a map key");
+  }
+  advance(p);
+  punct(p, ":")?;
+  let value = p.expr(p)?;
+  return ok({ key: token.value, value: value });
+}
+
+fn display_token(value) {
+  if (value == nil) {
+    return "null";
+  }
+  let escaped = replace(value, "\\", "\\\\");
+  escaped = replace(escaped, "\"", "\\\"");
+  escaped = replace(escaped, "\n", "\\n");
+  escaped = replace(escaped, "\r", "\\r");
+  escaped = replace(escaped, "\t", "\\t");
+  escaped = replace(escaped, "\0", "\\u0000");
+  return "\"" + escaped + "\"";
+}
+
+fn primary(p) -> result<any> {
+  let token = peek(p);
+  let kind = token.type;
+  let value = token.value;
+  if (kind == "number" or kind == "string") {
+    advance(p);
+    return ok({ type: "Literal", value: value, line: token.line });
+  }
+  if (kind == "keyword" and (value == "true" or value == "false" or value == "nil")) {
+    advance(p);
+    let literal: any = nil;
+    if (value != "nil") {
+      literal = value == "true";
+    }
+    return ok({ type: "Literal", value: literal, line: token.line });
+  }
+  if (kind == "name") {
+    advance(p);
+    return ok({ type: "Name", name: value, line: token.line });
+  }
+  if (take(p, "keyword", "fn") != nil) {
+    let form = signature(p, false)?;
+    return ok({ type: "Lambda", params: form.params, annotations: form.annotations, returns: form.returns, body: form.body, line: token.line });
+  }
+  if (take(p, "operator", "(") != nil) {
+    let group = p.expr(p)?;
+    expect(p, "operator", ")", "expected ) to close the group")?;
+    return ok(group);
+  }
+  if (take(p, "operator", "[") != nil) {
+    let items = series(p, "]", p.expr)?;
+    expect(p, "operator", "]", "expected ] to close the list")?;
+    return ok({ type: "List", items: items, line: token.line });
+  }
+  if (take(p, "operator", "{") != nil) {
+    let entries = series(p, "}", map_entry)?;
+    expect(p, "operator", "}", "expected } to close the map")?;
+    return ok({ type: "Map", entries: entries, line: token.line });
+  }
+  return failure(token, "unexpected " + kind + " " + display_token(value));
+}
+
+fn postfix(p) -> result<any> {
+  let node = primary(p)?;
+  while (true) {
+    if (take(p, "operator", "(") != nil) {
+      let arguments = series(p, ")", p.expr)?;
+      expect(p, "operator", ")", "expected ) after the arguments")?;
+      node = { type: "Call", callee: node, args: arguments, line: node.line };
+      continue;
+    }
+    if (take(p, "operator", "[") != nil) {
+      let index = p.expr(p)?;
+      punct(p, "]")?;
+      node = { type: "Index", object: node, index: index, line: node.line };
+      continue;
+    }
+    if (take(p, "operator", ".") != nil) {
+      let name = expect(p, "name", nil, "expected a field name")?;
+      node = { type: "Member", object: node, name: name.value, line: node.line };
+      continue;
+    }
+    if (take(p, "operator", "?") != nil) {
+      node = { type: "Try", value: node, line: node.line };
+      continue;
+    }
+    return ok(node);
+  }
+}
+
+fn unary(p) -> result<any> {
+  if (at(p, "operator", "-") or at(p, "operator", "!") or at(p, "keyword", "not")) {
+    let token = advance(p);
+    let operand = unary(p)?;
+    return ok({ type: "Unary", operator: token.value, operand: operand, line: token.line });
+  }
+  return postfix(p);
+}
+
+fn binary(p, minimum) -> result<any> {
+  let left = unary(p)?;
+  while (true) {
+    let token = peek(p);
+    let power = p.precedence[token.value];
+    if (power == nil or power < minimum) {
+      return ok(left);
+    }
+    advance(p);
+    let right = binary(p, power + 1)?;
+    left = { type: "Binary", operator: token.value, left: left, right: right, line: token.line };
+  }
+}
+
+fn expression(p) -> result<any> {
+  let target = binary(p, 1)?;
+  let equals = take(p, "operator", "=");
+  if (equals == nil) {
+    return ok(target);
+  }
+  let value = expression(p)?;
+  if (target.type == "Name") {
+    return ok({ type: "Assign", name: target.name, value: value, line: equals.line });
+  }
+  if (target.type == "Index") {
+    return ok({ type: "IndexAssign", object: target.object, index: target.index, value: value, line: equals.line });
+  }
+  if (target.type == "Member") {
+    return ok({ type: "MemberAssign", object: target.object, name: target.name, value: value, line: equals.line });
+  }
+  return failure(equals, "cannot assign to this expression");
+}
+
+fn condition(p) -> result<any> {
+  punct(p, "(")?;
+  let test = expression(p)?;
+  punct(p, ")")?;
+  return ok(test);
+}
+
+fn block(p) -> result<any> {
+  let open = punct(p, "{")?;
+  let body = [];
+  while (!at(p, "operator", "}") and !at(p, "eof", nil)) {
+    let node = p.statement(p)?;
+    push(body, node);
+  }
+  expect(p, "operator", "}", "expected } to close the block")?;
+  return ok({ type: "Block", body: body, line: open.line });
+}
+
+fn statement(p) -> result<any> {
+  let token = peek(p);
+  let line = token.line;
+  if (take(p, "keyword", "module") != nil) {
+    let name = expect(p, "name", nil, "expected a module name")?;
+    punct(p, ";")?;
+    return ok({ type: "Module", name: name.value, line: line });
+  }
+  if (take(p, "keyword", "export") != nil) {
+    let declaration = statement(p)?;
+    if (declaration.type != "Let" and declaration.type != "Function") {
+      return failure(token, "only let and fn can be exported");
+    }
+    return ok({ type: "Export", declaration: declaration, line: line });
+  }
+  if (take(p, "keyword", "import") != nil) {
+    let path = expect(p, "string", nil, "expected a module path in quotes")?;
+    let alias: any = nil;
+    if (take(p, "keyword", "as") != nil) {
+      let name = expect(p, "name", nil, "expected a name after as")?;
+      alias = name.value;
+    }
+    punct(p, ";")?;
+    return ok({ type: "Import", path: path.value, alias: alias, line: line });
+  }
+  if (take(p, "keyword", "use") != nil) {
+    let path = expect(p, "string", nil, "expected a file path in quotes after use")?;
+    punct(p, ";")?;
+    return ok({ type: "Use", path: path.value, line: line });
+  }
+  if (take(p, "keyword", "let") != nil) {
+    let name = expect(p, "name", nil, "expected a name after let")?;
+    let hint = annotation(p, ":")?;
+    let value: any = nil;
+    if (take(p, "operator", "=") != nil) {
+      value = expression(p)?;
+    }
+    punct(p, ";")?;
+    return ok({ type: "Let", name: name.value, annotation: hint, value: value, line: line });
+  }
+  if (take(p, "keyword", "fn") != nil) {
+    let name = expect(p, "name", nil, "expected a function name")?;
+    let form = signature(p, true)?;
+    return ok({ type: "Function", name: name.value, params: form.params, annotations: form.annotations, returns: form.returns, body: form.body, line: line });
+  }
+  if (take(p, "keyword", "if") != nil) {
+    let test = condition(p)?;
+    let consequent = statement(p)?;
+    let alternate: any = nil;
+    if (take(p, "keyword", "else") != nil) {
+      alternate = statement(p)?;
+    }
+    return ok({ type: "If", test: test, consequent: consequent, alternate: alternate, line: line });
+  }
+  if (take(p, "keyword", "while") != nil) {
+    let test = condition(p)?;
+    let body = statement(p)?;
+    return ok({ type: "While", test: test, body: body, line: line });
+  }
+  if (take(p, "keyword", "for") != nil) {
+    punct(p, "(")?;
+    let name = expect(p, "name", nil, "expected a loop variable")?;
+    expect(p, "keyword", "in", nil)?;
+    let iterable = expression(p)?;
+    let end: any = nil;
+    if (take(p, "operator", "..") != nil) {
+      end = expression(p)?;
+    }
+    punct(p, ")")?;
+    let body = statement(p)?;
+    return ok({ type: "For", name: name.value, iterable: iterable, end: end, body: body, line: line });
+  }
+  if (take(p, "keyword", "return") != nil) {
+    let value: any = nil;
+    if (!at(p, "operator", ";")) {
+      value = expression(p)?;
+    }
+    punct(p, ";")?;
+    return ok({ type: "Return", value: value, line: line });
+  }
+  if (take(p, "keyword", "break") != nil) {
+    punct(p, ";")?;
+    return ok({ type: "Break", line: line });
+  }
+  if (take(p, "keyword", "continue") != nil) {
+    punct(p, ";")?;
+    return ok({ type: "Continue", line: line });
+  }
+  if (take(p, "keyword", "print") != nil) {
+    let value = expression(p)?;
+    punct(p, ";")?;
+    return ok({ type: "Print", value: value, line: line });
+  }
+  if (at(p, "operator", "{")) {
+    return block(p);
+  }
+  let expr = expression(p)?;
+  expect(p, "operator", ";", "expected ; after the expression")?;
+  return ok({ type: "Expression", expression: expr });
+}
+
+export fn parse(source) -> result<any> {
+  let tokens = lexer.tokenize(source)?;
+  let precedence = { "or": 1, "||": 1, "and": 2, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
+  let p = { tokens: tokens, index: 0, precedence: precedence, expr: expression, block: block, statement: statement };
+  let body = [];
+  while (!at(p, "eof", nil)) {
+    let node = statement(p)?;
+    push(body, node);
+  }
+  return ok({ type: "Program", body: body });
+}
