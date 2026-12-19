@@ -557,37 +557,51 @@ curl -s "localhost:8260/note?id=1"
 
 ## The compiler front end in moss
 
-The lexer and parser are written in moss. The lexer turns text into tokens with line and column
-numbers. The parser turns those tokens into trees for expressions, statements, types, and modules.
-Neither command runs the input program or loads its imports. Both write one JSON record per file.
+The lexer, the parser and the type checker are written in moss. The lexer turns text into tokens with
+line and column numbers. The parser turns those tokens into trees for expressions, statements, types,
+and modules. The checker walks a tree, infers types where nothing is annotated, and refuses a program
+whose types do not fit. None of the three commands runs the input program or loads its imports. Each
+writes one JSON record per file.
 
 ```sh
-git clone --branch selfhost-lexer https://github.com/shamilhabeebnelli/moss.git
+git clone --branch selfhost-checker https://github.com/shamilhabeebnelli/moss.git
 cd moss
 node bin/moss.js selfhost/tokenize.moss examples/fizzbuzz.moss
 node bin/moss.js selfhost/parse.moss examples/fizzbuzz.moss selfhost/parser.moss
+node bin/moss.js selfhost/check.moss examples/fizzbuzz.moss lib/check.moss
 ```
 
 Only Node.js 20 or later is needed for those commands. A successful parse has `file` and `ast` fields;
-a syntax failure has `file` and `error` instead. A batch can contain both. To run the focused tests:
+a syntax failure has `file` and `error` instead. The checker writes `file` and `warnings` when a program
+is sound, and `file` and `error` when it is not, with the same sentence and line number the JavaScript
+checker gives. A batch can mix all three outcomes. To run the focused tests:
 
 ```sh
-node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js
+node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js test/selfhost-checker.test.js
 ```
 
-The tests compare tokens or syntax trees with the JavaScript reference across the examples, libraries,
-and the front end's own source. The parser tests also cover the benchmark programs and malformed
-syntax. With the Rust engine built, two fixtures run the same front end there, including a nested
-import and a syntax error. The tokenizer and parser command wrappers still use the JavaScript CLI
-for `read_file`, `args` and JSON output.
+The tests compare tokens, syntax trees, warnings and error messages with the JavaScript reference
+across the examples, the libraries, the benchmark programs and the front end's own source, plus
+crafted programs that exercise every error the checker can raise. With the Rust engine built, two
+fixtures run the lexer and parser there, including a nested import and a syntax error. The three
+command wrappers still use the JavaScript CLI for `read_file`, `args` and JSON output.
+
+The checker covers what the language promises: annotated parameters, returns and bindings, arity of
+calls, list and map item types, member and index assignment, comparison and arithmetic operands,
+`any` as the escape hatch, inference from what a function returns, closures, `?` propagation against
+the enclosing function's return type, and a function that claims a value but never returns one. It
+binds an `import ... as` name to `map<any>`, which is exactly what the module loader hands the
+checker, so a module's own body checks without the loader. `use` is refused because a single file
+cannot resolve it.
 
 Parsing `selfhost/parser.moss` exposed a collector bug: once the live heap hit its original threshold,
 the VM collected on nearly every instruction. The next threshold now grows with the live set and
 shrinks again when the live set does. The parser also caught a formatter bug: quoted keyword keys
-such as `"or"` must stay quoted. There are tests for both fixes.
+such as `"or"` must stay quoted. Checking in moss caught a third mismatch: the lexer said
+`unexpected character @` where the reference quotes the character. There are tests for all three.
 
-This is a front end, not a self-hosting compiler. Checking, code generation and a full bootstrap in
-moss remain to be done.
+This is a front end, not a self-hosting compiler. Code generation and a full bootstrap in moss remain
+to be done.
 
 ## The specification
 

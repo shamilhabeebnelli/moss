@@ -1,0 +1,743 @@
+module checker;
+
+fn starts_with(text, prefix) {
+  if (len(text) < len(prefix)) {
+    return false;
+  }
+  return slice(text, 0, len(prefix)) == prefix;
+}
+
+fn ends_with(text, suffix) {
+  if (len(text) < len(suffix)) {
+    return false;
+  }
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
+
+fn is_list(type) {
+  if (type == nil) {
+    return false;
+  }
+  return starts_with(type, "list<") and ends_with(type, ">");
+}
+
+fn is_map_type(type) {
+  if (type == nil) {
+    return false;
+  }
+  return starts_with(type, "map<") and ends_with(type, ">");
+}
+
+fn is_result(type) {
+  if (type == nil) {
+    return false;
+  }
+  return starts_with(type, "result<") and ends_with(type, ">");
+}
+
+fn is_function(type) {
+  if (type == nil) {
+    return false;
+  }
+  return starts_with(type, "fn(") and contains(type, ") -> ");
+}
+
+fn inner_of(type) {
+  if (type == nil) {
+    return "any";
+  }
+  if (!ends_with(type, ">")) {
+    return "any";
+  }
+  let last = len(type) - 1;
+  let body: any = nil;
+  if (starts_with(type, "list<")) {
+    body = slice(type, 5, last);
+  } else if (starts_with(type, "map<")) {
+    body = slice(type, 4, last);
+  } else if (starts_with(type, "result<")) {
+    body = slice(type, 7, last);
+  }
+  if (body == nil or body == "") {
+    return "any";
+  }
+  return body;
+}
+
+fn split_top(text) {
+  let parts = [];
+  let depth = 0;
+  let current = "";
+  for (index in 0..len(text)) {
+    let character = text[index];
+    if (character == "(" or character == "<") {
+      depth = depth + 1;
+    }
+    if (character == ")" or character == ">") {
+      depth = depth - 1;
+    }
+    if (character == "," and depth == 0) {
+      push(parts, trim(current));
+      current = "";
+    } else {
+      current = current + character;
+    }
+  }
+  if (trim(current) != "") {
+    push(parts, trim(current));
+  }
+  return parts;
+}
+
+fn signature_of(type) {
+  if (type == nil or !starts_with(type, "fn(")) {
+    return nil;
+  }
+  let depth = 0;
+  let end = -1;
+  let index = 3;
+  while (index < len(type)) {
+    let character = type[index];
+    if (character == "(") {
+      depth = depth + 1;
+    } else if (character == ")") {
+      if (depth == 0) {
+        end = index;
+        break;
+      }
+      depth = depth - 1;
+    }
+    index = index + 1;
+  }
+  if (end < 0) {
+    return nil;
+  }
+  let parameters = [];
+  let head = slice(type, 3, end);
+  if (trim(head) != "") {
+    parameters = split_top(head);
+  }
+  let rest = trim(slice(type, end + 1, len(type)));
+  if (!starts_with(rest, "->")) {
+    return nil;
+  }
+  return { params: parameters, returns: trim(slice(rest, 2, len(rest))) };
+}
+
+fn compatible(wanted, given) {
+  if (wanted == "any" or given == "any") {
+    return true;
+  }
+  if (wanted == given) {
+    return true;
+  }
+  if (wanted == "nil" or given == "nil") {
+    return false;
+  }
+  if (is_list(wanted) and is_list(given)) {
+    return compatible(inner_of(wanted), inner_of(given));
+  }
+  if (is_map_type(wanted) and is_map_type(given)) {
+    return compatible(inner_of(wanted), inner_of(given));
+  }
+  if (is_result(wanted) and is_result(given)) {
+    return compatible(inner_of(wanted), inner_of(given));
+  }
+  if (is_function(wanted) and is_function(given)) {
+    let left = signature_of(wanted);
+    let right = signature_of(given);
+    if (left == nil or right == nil or len(left.params) != len(right.params)) {
+      return false;
+    }
+    for (index in 0..len(left.params)) {
+      if (!compatible(left.params[index], right.params[index])) {
+        return false;
+      }
+    }
+    return compatible(left.returns, right.returns);
+  }
+  return false;
+}
+
+fn join_types(left, right) {
+  if (left == right) {
+    return left;
+  }
+  if (left == "any" or right == "any") {
+    return "any";
+  }
+  if (left == "nil") {
+    return right;
+  }
+  if (right == "nil") {
+    return left;
+  }
+  if (is_list(left) and is_list(right)) {
+    return "list<" + join_types(inner_of(left), inner_of(right)) + ">";
+  }
+  if (is_map_type(left) and is_map_type(right)) {
+    return "map<" + join_types(inner_of(left), inner_of(right)) + ">";
+  }
+  if (is_result(left) and is_result(right)) {
+    return "result<" + join_types(inner_of(left), inner_of(right)) + ">";
+  }
+  return "any";
+}
+
+fn describe_type(type) {
+  if (type == "any") {
+    return "any value";
+  }
+  return type;
+}
+
+fn type_from_node(node) {
+  if (node == nil) {
+    return "any";
+  }
+  if (node.name == "fn") {
+    let parameters = [];
+    for (argument in node.args) {
+      push(parameters, type_from_node(argument));
+    }
+    return "fn(" + join(parameters, ", ") + ") -> " + type_from_node(node.returns);
+  }
+  if (node.name == "list" or node.name == "map" or node.name == "result") {
+    let body = "any";
+    if (len(node.args) > 0) {
+      body = type_from_node(node.args[0]);
+    }
+    return node.name + "<" + body + ">";
+  }
+  if (node.name == "number" or node.name == "string" or node.name == "boolean" or node.name == "nil" or node.name == "any") {
+    return node.name;
+  }
+  return "any";
+}
+
+fn new_scope(parent) {
+  return { names: {}, parent: parent };
+}
+
+fn declare(scope, name, entry) {
+  scope.names[name] = entry;
+  return entry;
+}
+
+fn lookup(scope, name) {
+  let current = scope;
+  while (current != nil) {
+    if (has(current.names, name)) {
+      return current.names[name];
+    }
+    current = current.parent;
+  }
+  return nil;
+}
+
+fn builtin_types() {
+  return { len: "fn(any) -> number", str: "fn(any) -> string", num: "fn(any) -> number", type: "fn(any) -> string", push: "fn(list<any>, any) -> list<any>", pop: "fn(list<any>) -> any", keys: "fn(map<any>) -> list<string>", has: "fn(any, any) -> boolean", split: "fn(string, string) -> list<string>", join: "fn(list<any>, string) -> string", upper: "fn(string) -> string", lower: "fn(string) -> string", trim: "fn(string) -> string", contains: "fn(string, string) -> boolean", replace: "fn(string, string, string) -> string", slice: "fn(any, number, number) -> any", sort: "fn(list<any>) -> list<any>", reverse: "fn(list<any>) -> list<any>", sum: "fn(list<number>) -> number", json_parse: "fn(string) -> any", json_stringify: "fn(any) -> string", abs: "fn(number) -> number", floor: "fn(number) -> number", ceil: "fn(number) -> number", round: "fn(number) -> number", sqrt: "fn(number) -> number", min: "fn(number, number) -> number", max: "fn(number, number) -> number", clock: "fn() -> number", "print": "fn(any) -> nil", text: "fn(any) -> map<string>", html: "fn(any) -> map<string>", json: "fn(any) -> map<string>", status: "fn(number, map<string>) -> map<string>", redirect: "fn(string) -> map<string>", query: "fn(map<string>, string, any) -> any", serve: "fn(number, fn(any) -> any) -> nil", ok: "fn(any) -> result<any>", err: "fn(string) -> result<any>", is_ok: "fn(result<any>) -> boolean", is_err: "fn(result<any>) -> boolean", unwrap: "fn(result<any>) -> any", unwrap_or: "fn(result<any>, any) -> any", error_of: "fn(result<any>) -> any", parse_number: "fn(any) -> result<number>", sleep: "fn(number) -> nil", read_file: "fn(string) -> string", args: "fn() -> list<string>", http_get: "fn(string, any) -> result<map<any>>", http_post: "fn(string, any, any) -> result<map<any>>", parse_json: "fn(any) -> result<any>", env: "fn(string) -> any", gc: "fn() -> number", heap_stats: "fn() -> map<number>", test: "fn(string, fn() -> any) -> nil", assert_equal: "fn(any, any) -> nil", assert_true: "fn(boolean) -> nil" };
+}
+
+fn contains_return(node) {
+  if (node == nil) {
+    return false;
+  }
+  let kind = type(node);
+  if (kind == "list") {
+    for (item in node) {
+      if (contains_return(item)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (kind != "map") {
+    return false;
+  }
+  if (has(node, "type") and node.type == "Return") {
+    return true;
+  }
+  for (key in keys(node)) {
+    if (contains_return(node[key])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn parameter_types(node) {
+  let types = [];
+  let index = 0;
+  while (index < len(node.params)) {
+    let hint: any = nil;
+    if (node.annotations != nil and index < len(node.annotations)) {
+      hint = node.annotations[index];
+    }
+    push(types, type_from_node(hint));
+    index = index + 1;
+  }
+  return types;
+}
+
+fn signature_of_node(node) {
+  return "fn(" + join(parameter_types(node), ", ") + ") -> " + type_from_node(node.returns);
+}
+
+fn check_error(message, line) {
+  return err(message + " at line " + str(line));
+}
+
+fn expect_type(wanted, given, line, what) -> result<any> {
+  if (!compatible(wanted, given)) {
+    return check_error(what + " wants " + describe_type(wanted) + " and is given " + describe_type(given), line);
+  }
+  return ok(nil);
+}
+
+fn check_binding(c, declared, value_node, value_type, line, what) -> result<any> {
+  if (value_node != nil and is_list(declared) and value_node.type == "List") {
+    let index = 0;
+    while (index < len(value_node.items)) {
+      let item = value_node.items[index];
+      let item_line = line;
+      if (item.line != nil) {
+        item_line = item.line;
+      }
+      let item_type = expression_check(c, item)?;
+      expect_type(inner_of(declared), item_type, item_line, "item " + str(index + 1) + " of " + what)?;
+      index = index + 1;
+    }
+    return ok(nil);
+  }
+  if (value_node != nil and is_map_type(declared) and value_node.type == "Map") {
+    for (entry in value_node.entries) {
+      let entry_type = expression_check(c, entry.value)?;
+      expect_type(inner_of(declared), entry_type, line, what + "." + entry.key)?;
+    }
+    return ok(nil);
+  }
+  return expect_type(declared, value_type, line, what);
+}
+
+fn declaration_of(statement) {
+  if (statement.type == "Export") {
+    return statement.declaration;
+  }
+  return statement;
+}
+
+fn statement_check(c, node) -> result<any> {
+  if (node == nil) {
+    return ok(nil);
+  }
+  let kind = node.type;
+  if (kind == "Module") {
+    return ok(nil);
+  }
+  if (kind == "Import") {
+    let alias = node.alias;
+    if (alias == nil) {
+      alias = "module";
+    }
+    declare(c.scope, alias, { kind: "import", type: "map<any>" });
+    return ok(nil);
+  }
+  if (kind == "Export") {
+    return statement_check(c, node.declaration);
+  }
+  if (kind == "Let") {
+    let value_type = "nil";
+    if (node.value != nil) {
+      value_type = expression_check(c, node.value)?;
+    }
+    let declared = value_type;
+    if (node.annotation != nil) {
+      declared = type_from_node(node.annotation);
+      check_binding(c, declared, node.value, value_type, node.line, "let " + node.name)?;
+    }
+    declare(c.scope, node.name, { kind: "let", type: declared });
+    return ok(nil);
+  }
+  if (kind == "Function") {
+    let entry = lookup(c.scope, node.name);
+    if (entry != nil) {
+      entry.type = signature_of_node(node);
+    } else {
+      declare(c.scope, node.name, { kind: "fn", type: signature_of_node(node) });
+    }
+    check_function(c, node, node.name)?;
+    return ok(nil);
+  }
+  if (kind == "Print") {
+    expression_check(c, node.value)?;
+    return ok(nil);
+  }
+  if (kind == "Expression") {
+    expression_check(c, node.expression)?;
+    return ok(nil);
+  }
+  if (kind == "Block") {
+    c.scope = new_scope(c.scope);
+    for (inner in node.body) {
+      statement_check(c, inner)?;
+    }
+    c.scope = c.scope.parent;
+    return ok(nil);
+  }
+  if (kind == "If") {
+    expression_check(c, node.test)?;
+    statement_check(c, node.consequent)?;
+    if (node.alternate != nil) {
+      statement_check(c, node.alternate)?;
+    }
+    return ok(nil);
+  }
+  if (kind == "While") {
+    expression_check(c, node.test)?;
+    statement_check(c, node.body)?;
+    return ok(nil);
+  }
+  if (kind == "For") {
+    let iterable_type = expression_check(c, node.iterable)?;
+    if (node.end != nil) {
+      expression_check(c, node.end)?;
+    }
+    let item_type = "number";
+    if (node.end == nil) {
+      item_type = "any";
+      if (is_list(iterable_type)) {
+        item_type = inner_of(iterable_type);
+      }
+    }
+    c.scope = new_scope(c.scope);
+    declare(c.scope, node.name, { kind: "let", type: item_type });
+    statement_check(c, node.body)?;
+    c.scope = c.scope.parent;
+    return ok(nil);
+  }
+  if (kind == "Return") {
+    if (len(c.functions) == 0) {
+      return check_error("return outside a function", node.line);
+    }
+    let frame = c.functions[len(c.functions) - 1];
+    let given = "nil";
+    if (node.value != nil) {
+      given = expression_check(c, node.value)?;
+    }
+    if (frame.returns != "any") {
+      expect_type(frame.returns, given, node.line, "this function's return")?;
+    }
+    push(frame.seen, given);
+    return ok(nil);
+  }
+  if (kind == "Break" or kind == "Continue") {
+    return ok(nil);
+  }
+  if (kind == "Use") {
+    return check_error("use \"" + node.path + "\" was not resolved: the playground has no files to read", node.line);
+  }
+  let where = 0;
+  if (node.line != nil) {
+    where = node.line;
+  }
+  return check_error("cannot check " + kind, where);
+}
+
+fn check_function(c, node, name) -> result<any> {
+  let has_return = contains_return(node.body);
+  if (!has_return and node.returns != nil and type_from_node(node.returns) != "nil") {
+    return check_error("fn " + name + " says it returns " + describe_type(type_from_node(node.returns)) + " but never returns", node.line);
+  }
+  if (!has_return) {
+    push(c.warnings, "fn " + name + " never returns a value, so it gives back nil");
+  }
+  let frame = { returns: "any", seen: [] };
+  if (node.returns != nil) {
+    frame.returns = type_from_node(node.returns);
+  }
+  push(c.functions, frame);
+  c.scope = new_scope(c.scope);
+  let types = parameter_types(node);
+  let index = 0;
+  while (index < len(node.params)) {
+    declare(c.scope, node.params[index], { kind: "param", type: types[index] });
+    index = index + 1;
+  }
+  for (inner in node.body.body) {
+    statement_check(c, inner)?;
+  }
+  c.scope = c.scope.parent;
+  pop(c.functions);
+  let entry = lookup(c.scope, name);
+  if (entry != nil and entry.kind == "fn" and node.returns == nil and len(frame.seen) > 0) {
+    let seen = frame.seen[0];
+    let step = 1;
+    while (step < len(frame.seen)) {
+      seen = join_types(seen, frame.seen[step]);
+      step = step + 1;
+    }
+    entry.type = "fn(" + join(types, ", ") + ") -> " + seen;
+  }
+  return ok(frame);
+}
+
+fn refine_builtin(name, arguments, fallback) {
+  if (name == "ok" and len(arguments) == 1) {
+    return "result<" + arguments[0] + ">";
+  }
+  if ((name == "unwrap" or name == "unwrap_or") and len(arguments) > 0 and is_result(arguments[0])) {
+    return inner_of(arguments[0]);
+  }
+  return fallback;
+}
+
+fn binary_check(c, node) -> result<any> {
+  let left = expression_check(c, node.left)?;
+  let right = expression_check(c, node.right)?;
+  let operator = node.operator;
+  if (operator == "and" or operator == "or" or operator == "&&" or operator == "||") {
+    return ok("boolean");
+  }
+  if (operator == "==" or operator == "!=") {
+    return ok("boolean");
+  }
+  if (operator == "<" or operator == "<=" or operator == ">" or operator == ">=") {
+    if (left != "any" and right != "any" and left != right) {
+      return check_error("cannot compare " + describe_type(left) + " and " + describe_type(right), node.line);
+    }
+    return ok("boolean");
+  }
+  if (operator == "+") {
+    if (left == "any" or right == "any") {
+      return ok("any");
+    }
+    if (left == "number" and right == "number") {
+      return ok("number");
+    }
+    if (left == "string" or right == "string") {
+      return ok("string");
+    }
+    if (is_list(left) and is_list(right)) {
+      return ok("list<" + join_types(inner_of(left), inner_of(right)) + ">");
+    }
+    return check_error("cannot add " + describe_type(left) + " and " + describe_type(right), node.line);
+  }
+  if (operator == "-" or operator == "*" or operator == "/" or operator == "%") {
+    if (left != "any" and left != "number") {
+      return check_error(operator + " needs numbers and is given " + describe_type(left), node.line);
+    }
+    if (right != "any" and right != "number") {
+      return check_error(operator + " needs numbers and is given " + describe_type(right), node.line);
+    }
+    return ok("number");
+  }
+  return ok("any");
+}
+
+fn call_check(c, node) -> result<any> {
+  let callee = expression_check(c, node.callee)?;
+  let arguments = [];
+  for (argument in node.args) {
+    push(arguments, expression_check(c, argument)?);
+  }
+  if (node.callee.type == "Name") {
+    let entry = lookup(c.scope, node.callee.name);
+    if (entry != nil and entry.type != nil and is_function(entry.type)) {
+      let shape = signature_of(entry.type);
+      if (shape != nil) {
+        if (len(shape.params) != len(arguments)) {
+          return check_error(node.callee.name + " takes " + str(len(shape.params)) + " argument(s) and is given " + str(len(arguments)), node.line);
+        }
+        let index = 0;
+        while (index < len(shape.params)) {
+          expect_type(shape.params[index], arguments[index], node.line, "argument " + str(index + 1) + " of " + node.callee.name)?;
+          index = index + 1;
+        }
+        return ok(refine_builtin(node.callee.name, arguments, shape.returns));
+      }
+    }
+  }
+  if (is_function(callee)) {
+    let shape = signature_of(callee);
+    if (shape != nil and len(shape.params) == len(arguments)) {
+      let index = 0;
+      while (index < len(shape.params)) {
+        expect_type(shape.params[index], arguments[index], node.line, "argument " + str(index + 1))?;
+        index = index + 1;
+      }
+      return ok(shape.returns);
+    }
+  }
+  return ok("any");
+}
+
+fn expression_check(c, node) -> result<any> {
+  if (node == nil) {
+    return ok("any");
+  }
+  let kind = node.type;
+  if (kind == "Literal") {
+    let value = node.value;
+    if (value == nil) {
+      return ok("nil");
+    }
+    let form = type(value);
+    if (form == "boolean") {
+      return ok("boolean");
+    }
+    if (form == "number") {
+      return ok("number");
+    }
+    return ok("string");
+  }
+  if (kind == "Name") {
+    let entry = lookup(c.scope, node.name);
+    if (entry == nil) {
+      return check_error("undefined name " + node.name, node.line);
+    }
+    if (entry.type == nil) {
+      return ok("any");
+    }
+    return ok(entry.type);
+  }
+  if (kind == "Assign") {
+    let entry = lookup(c.scope, node.name);
+    if (entry == nil) {
+      return check_error("cannot assign to undefined name " + node.name, node.line);
+    }
+    let value_type = expression_check(c, node.value)?;
+    if (entry.type != nil and entry.type != "any") {
+      expect_type(entry.type, value_type, node.line, node.name)?;
+    }
+    return ok(value_type);
+  }
+  if (kind == "Binary") {
+    return binary_check(c, node);
+  }
+  if (kind == "Unary") {
+    let operand = expression_check(c, node.operand)?;
+    if (node.operator == "-") {
+      expect_type("number", operand, node.line, "negation")?;
+      return ok("number");
+    }
+    return ok("boolean");
+  }
+  if (kind == "List") {
+    let items = [];
+    for (item in node.items) {
+      push(items, expression_check(c, item)?);
+    }
+    if (len(items) == 0) {
+      return ok("list<any>");
+    }
+    let merged = "any";
+    for (item in items) {
+      merged = join_types(merged, item);
+    }
+    return ok("list<" + merged + ">");
+  }
+  if (kind == "Map") {
+    let values = [];
+    for (entry in node.entries) {
+      push(values, expression_check(c, entry.value)?);
+    }
+    if (len(values) == 0) {
+      return ok("map<any>");
+    }
+    let merged = "any";
+    for (value in values) {
+      merged = join_types(merged, value);
+    }
+    return ok("map<" + merged + ">");
+  }
+  if (kind == "Index") {
+    let object = expression_check(c, node.object)?;
+    expression_check(c, node.index)?;
+    if (is_list(object)) {
+      return ok(inner_of(object));
+    }
+    if (is_map_type(object)) {
+      return ok(inner_of(object));
+    }
+    if (object == "string") {
+      return ok("string");
+    }
+    return ok("any");
+  }
+  if (kind == "IndexAssign") {
+    let object = expression_check(c, node.object)?;
+    expression_check(c, node.index)?;
+    let value = expression_check(c, node.value)?;
+    if (is_list(object)) {
+      expect_type(inner_of(object), value, node.line, "a list item")?;
+    }
+    if (is_map_type(object)) {
+      expect_type(inner_of(object), value, node.line, "a map value")?;
+    }
+    return ok(value);
+  }
+  if (kind == "Member") {
+    let object = expression_check(c, node.object)?;
+    if (is_map_type(object)) {
+      return ok(inner_of(object));
+    }
+    return ok("any");
+  }
+  if (kind == "MemberAssign") {
+    let object = expression_check(c, node.object)?;
+    let value = expression_check(c, node.value)?;
+    if (is_map_type(object)) {
+      expect_type(inner_of(object), value, node.line, "." + node.name)?;
+    }
+    return ok(value);
+  }
+  if (kind == "Try") {
+    let value_type = expression_check(c, node.value)?;
+    if (len(c.functions) == 0) {
+      return check_error("? can only be used inside a function", node.line);
+    }
+    let frame = c.functions[len(c.functions) - 1];
+    if (frame.returns != "any" and !is_result(frame.returns)) {
+      return check_error("? needs a function that returns a result, and this one returns " + describe_type(frame.returns), node.line);
+    }
+    if (value_type != "any" and !is_result(value_type)) {
+      return check_error("? needs a result and is given " + describe_type(value_type), node.line);
+    }
+    return ok(inner_of(value_type));
+  }
+  if (kind == "Call") {
+    return call_check(c, node);
+  }
+  if (kind == "Lambda") {
+    check_function(c, node, "<lambda>")?;
+    return ok(signature_of_node(node));
+  }
+  let where = 0;
+  if (node.line != nil) {
+    where = node.line;
+  }
+  return check_error("cannot check expression " + kind, where);
+}
+
+export fn check(program) -> result<any> {
+  let globals = new_scope(nil);
+  let builtins = builtin_types();
+  for (name in keys(builtins)) {
+    declare(globals, name, { kind: "builtin", type: builtins[name] });
+  }
+  let c = { warnings: [], functions: [], globals: globals, scope: globals };
+  for (statement in program.body) {
+    let declaration = declaration_of(statement);
+    if (declaration.type == "Function") {
+      declare(globals, declaration.name, { kind: "fn", type: signature_of_node(declaration) });
+    }
+    if (declaration.type == "Let") {
+      declare(globals, declaration.name, { kind: "let", type: "any" });
+    }
+  }
+  for (statement in program.body) {
+    statement_check(c, statement)?;
+  }
+  return ok({ warnings: c.warnings });
+}

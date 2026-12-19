@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+**The front end in moss gets a checker**
+
+- `selfhost/checker.moss` is the type checker written in moss: annotated parameters, returns and
+  bindings, call arity, list and map item types, member and index assignment, comparison and
+  arithmetic operands, `any`, inference from returned values, closures, `?` propagation and the
+  never-returns warning. `selfhost/check.moss` checks files from the command line and writes one
+  JSON record each, `{file, warnings}` or `{file, error}`.
+- The checker agrees with the JavaScript reference on every source in the repo and on crafted
+  programs for each error it can raise. An `import ... as` name is bound to `map<any>`, the type the
+  module loader gives it, so a module body checks without the loader.
+- The moss lexer now quotes a bad character the way the reference does: `unexpected character "@"`.
+
 ## 1.1.0
 
 First tagged release.

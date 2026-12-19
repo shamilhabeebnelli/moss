@@ -24,6 +24,16 @@ fn is_space(c) {
   return c == " " or c == "\t" or c == "\n" or c == "\r";
 }
 
+fn quoted(text) {
+  let escaped = replace(text, "\\", "\\\\");
+  escaped = replace(escaped, "\"", "\\\"");
+  escaped = replace(escaped, "\n", "\\n");
+  escaped = replace(escaped, "\r", "\\r");
+  escaped = replace(escaped, "\t", "\\t");
+  escaped = replace(escaped, "\0", "\\u0000");
+  return "\"" + escaped + "\"";
+}
+
 fn at(source, index) {
   if (index < 0 or index >= len(source)) {
     return "";
@@ -167,7 +177,7 @@ export fn tokenize(source) {
       push(tokens, token("operator", c, start_line, start_column));
       continue;
     }
-    return err("unexpected character " + c + " at " + str(start_line) + ":" + str(start_column));
+    return err("unexpected character " + quoted(c) + " at " + str(start_line) + ":" + str(start_column));
   }
   push(tokens, token("eof", nil, line, column));
   return ok(tokens);
