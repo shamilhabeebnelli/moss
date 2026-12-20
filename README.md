@@ -557,51 +557,69 @@ curl -s "localhost:8260/note?id=1"
 
 ## The compiler front end in moss
 
-The lexer, the parser and the type checker are written in moss. The lexer turns text into tokens with
-line and column numbers. The parser turns those tokens into trees for expressions, statements, types,
-and modules. The checker walks a tree, infers types where nothing is annotated, and refuses a program
-whose types do not fit. None of the three commands runs the input program or loads its imports. Each
-writes one JSON record per file.
+The lexer, the parser, the type checker and the code generator are written in moss. The lexer turns
+text into tokens with line and column numbers. The parser turns those tokens into trees for
+expressions, statements, types, and modules. The checker walks a tree, infers types where nothing is
+annotated, and refuses a program whose types do not fit. The compiler turns a checked tree into the
+bytecode the virtual machine runs. None of the four commands runs the input program or loads its
+imports. Each writes one JSON record per file.
 
 ```sh
-git clone --branch selfhost-checker https://github.com/shamilhabeebnelli/moss.git
+git clone --branch selfhost-compiler https://github.com/shamilhabeebnelli/moss.git
 cd moss
 node bin/moss.js selfhost/tokenize.moss examples/fizzbuzz.moss
 node bin/moss.js selfhost/parse.moss examples/fizzbuzz.moss selfhost/parser.moss
 node bin/moss.js selfhost/check.moss examples/fizzbuzz.moss lib/check.moss
+node bin/moss.js selfhost/compile.moss examples/fizzbuzz.moss
 ```
 
-Only Node.js 20 or later is needed for those commands. A successful parse has `file` and `ast` fields;
-a syntax failure has `file` and `error` instead. The checker writes `file` and `warnings` when a program
-is sound, and `file` and `error` when it is not, with the same sentence and line number the JavaScript
-checker gives. A batch can mix all three outcomes. To run the focused tests:
+The compiler writes `file` and `bytecode`; the other three write `ast`, `warnings` or `error`. To run
+what moss compiled, save the bytecode and hand it to the same machine the reference compiler uses:
 
 ```sh
-node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js test/selfhost-checker.test.js
+node bin/moss.js selfhost/compile.moss examples/fizzbuzz.moss > /tmp/fizzbuzz.json
+node bin/moss.js bytecode /tmp/fizzbuzz.json
 ```
 
-The tests compare tokens, syntax trees, warnings and error messages with the JavaScript reference
-across the examples, the libraries, the benchmark programs and the front end's own source, plus
-crafted programs that exercise every error the checker can raise. With the Rust engine built, two
-fixtures run the lexer and parser there, including a nested import and a syntax error. The three
-command wrappers still use the JavaScript CLI for `read_file`, `args` and JSON output.
+`moss bytecode` accepts either the record the compiler writes or a bare bytecode object. A compiled
+program is bytecode, not source, so that is the command that runs it. To run the focused tests:
 
-The checker covers what the language promises: annotated parameters, returns and bindings, arity of
-calls, list and map item types, member and index assignment, comparison and arithmetic operands,
-`any` as the escape hatch, inference from what a function returns, closures, `?` propagation against
-the enclosing function's return type, and a function that claims a value but never returns one. It
-binds an `import ... as` name to `map<any>`, which is exactly what the module loader hands the
-checker, so a module's own body checks without the loader. `use` is refused because a single file
-cannot resolve it.
+```sh
+node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js test/selfhost-checker.test.js test/selfhost-compiler.test.js
+```
+
+The tests compare tokens, syntax trees, warnings, error messages and bytecode with the JavaScript
+reference across the examples, the libraries, the benchmark programs and the front end's own source,
+plus crafted programs for each error the checker can raise and for closures, results, loops, maps and
+lambdas. With the Rust engine built, two fixtures run the lexer and parser there, including a nested
+import and a syntax error. The command wrappers still use the JavaScript CLI for `read_file`, `args`
+and JSON output.
+
+The compiler covers what the language has: every statement and expression, scope entry and exit, the
+jumps that `if`, `while` and `for` need, `break` and `continue` with the right number of scopes
+unwound, `?` as `TRY`, closures, and the hidden names a `for` loop binds. Its output is identical to
+the reference compiler's, not merely equivalent: the instruction list, the constant table and the line
+table match for every program in the repo that has no imports, and the programs run to the same output
+byte for byte. A function's `constants` field is left out of the JSON because every function in a file
+shares the file's constant table, and the machine already falls back to it; leaving the field in would
+make the output a cycle instead of a tree.
+
+Two things are deliberately unfinished. An `import` is refused with a plain reason, because linking
+belongs to the JavaScript module loader and compiling a whole module graph in moss is the next stage.
+And a function type used as a parameter type, `fn(number) -> number`, still breaks the parameter split
+in both checkers, the reference one included, so such a function reports the wrong arity; that is a
+reference bug this work found and has not yet fixed.
 
 Parsing `selfhost/parser.moss` exposed a collector bug: once the live heap hit its original threshold,
 the VM collected on nearly every instruction. The next threshold now grows with the live set and
 shrinks again when the live set does. The parser also caught a formatter bug: quoted keyword keys
 such as `"or"` must stay quoted. Checking in moss caught a third mismatch: the lexer said
-`unexpected character @` where the reference quotes the character. There are tests for all three.
+`unexpected character @` where the reference quotes the character. Compiling in moss caught two more:
+a statement's trailing `POP` carried no line where the reference uses zero, and a `for` over a list
+must still consume the hidden `range` name first. There are tests for all of them.
 
-This is a front end, not a self-hosting compiler. Code generation and a full bootstrap in moss remain
-to be done.
+This is a front end and a code generator, not a self-hosting compiler. Compiling a whole module graph,
+linking it and bootstrapping the language in itself remain to be done.
 
 ## The specification
 

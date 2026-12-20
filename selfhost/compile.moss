@@ -1,0 +1,28 @@
+import "./parser.moss" as parser;
+import "./checker.moss" as checker;
+import "./compiler.moss" as compiler;
+
+let files = args();
+
+if (len(files) == 0) {
+  print "usage: moss selfhost/compile.moss <file.moss>...";
+} else {
+  for (file in files) {
+    let tree = parser.parse(read_file(file));
+    if (is_err(tree)) {
+      print json_stringify({ file: file, error: error_of(tree) });
+    } else {
+      let sound = checker.check(unwrap(tree));
+      if (is_err(sound)) {
+        print json_stringify({ file: file, error: error_of(sound) });
+      } else {
+        let bytecode = compiler.compile(unwrap(tree));
+        if (is_err(bytecode)) {
+          print json_stringify({ file: file, error: error_of(bytecode) });
+        } else {
+          print json_stringify({ file: file, bytecode: unwrap(bytecode) });
+        }
+      }
+    }
+  }
+}

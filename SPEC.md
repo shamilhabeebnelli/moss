@@ -227,6 +227,7 @@ ones listed in `src/checker.js`, which is the authority for their names and sign
 | `moss lint dir` | warns on unused `let`s, shadowed names, duplicates and unreachable lines; `--strict` makes warnings fail |
 | `moss test dir` | runs every `*_test.moss` case, printing ok or the expected and actual values |
 | `moss trace file.moss` | one line per instruction with its source line; `--profile` ranks lines by steps |
+| `moss bytecode file.json` | runs bytecode written by `selfhost/compile.moss` |
 | `moss get` | downloads the packages in the manifest |
 | `moss init` | writes a manifest |
 

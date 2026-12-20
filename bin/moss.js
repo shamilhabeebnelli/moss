@@ -46,7 +46,7 @@ const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init", "fmt", "check", "test", "trace", "lint"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check", "test", "trace", "lint", "bytecode"].includes(args[0]) ? args[0] : null;
 const workersAt = args.indexOf("--workers");
 const fileAt = args.findIndex((arg, index) => !arg.startsWith("--") && arg !== command && (workersAt < 0 || index !== workersAt + 1));
 const file = args[fileAt];
@@ -168,6 +168,25 @@ if (command === "check") {
     const bytecode = compileModules(loadModules(target));
     for (const warning of bytecode.warnings || []) console.error(`moss: warning: ${warning}`);
     console.log(`moss: ${target} checks clean`);
+    process.exit(0);
+  } catch (error) {
+    report(error);
+    process.exit(1);
+  }
+}
+
+if (command === "bytecode") {
+  const target = args.slice(1).find((arg) => !arg.startsWith("--"));
+  if (!target) {
+    console.error("moss: usage: moss bytecode <file.json>");
+    process.exit(2);
+  }
+  try {
+    const loaded = JSON.parse(readFileSync(target, "utf8"));
+    const bytecode = loaded.bytecode || loaded;
+    run(bytecode, { output: [], argv: args.slice(args.indexOf(target) + 1),
+                    readFile: (path) => readFileSync(path, "utf8"), env: (name) => process.env[name],
+                    onOutput: (line) => console.log(line), maxSteps: 500_000_000 });
     process.exit(0);
   } catch (error) {
     report(error);

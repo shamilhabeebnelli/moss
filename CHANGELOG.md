@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**The compiler in moss**
+
+- `selfhost/compiler.moss` turns the tree from the moss parser into the bytecode the reference VM runs:
+  every statement and expression the language has, scope entry and exit, loop patching for `break` and
+  `continue`, `?` as `TRY`, closures, and the hidden names a `for` loop needs. `selfhost/compile.moss`
+  parses, checks, then compiles, and writes `{file, bytecode}` or `{file, error}`.
+- `moss bytecode file.json` runs that JSON, so a program compiled by moss executes on the same VM as
+  one compiled by the reference compiler.
+- The bytecode is identical, not just equivalent: for every program in the repo that has no imports,
+  and for crafted programs covering closures, results, loops, maps and lambdas, the code, the constant
+  table and the line table match the reference compiler exactly, and the output matches byte for byte.
+- A function's `constants` field is left out of the JSON, because every function in a file shares the
+  file's constant table; the VM already falls back to the enclosing table. Leaving it in would make
+  the output a cycle rather than a tree.
+- An `import` is refused with a plain reason: linking belongs to the JavaScript loader, and the
+  whole-graph pass is the next stage.
+
 **The front end in moss gets a checker**
 
 - `selfhost/checker.moss` is the type checker written in moss: annotated parameters, returns and

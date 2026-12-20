@@ -20,7 +20,9 @@ const mossFiles = (directory, found = []) => {
 const files = roots.flatMap((root) => mossFiles(root)).sort();
 
 const lexInMoss = (paths) => {
-  const answer = spawnSync(process.execPath, ["bin/moss.js", "selfhost/tokenize.moss", ...paths], { encoding: "utf8" });
+  const answer = spawnSync(process.execPath, ["bin/moss.js", "selfhost/tokenize.moss", ...paths], {
+    encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
   assert.equal(answer.status, 0, answer.stderr);
   return answer.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 };
