@@ -1,67 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { compile } from "../src/compiler.js";
+import { join, resolve } from "node:path";
+import { compileModules } from "../src/compiler.js";
+import { loadModules } from "../src/modules.js";
 import { run } from "../src/vm.js";
 import { runSource } from "../src/moss.js";
 import { parse } from "../src/parser.js";
 
-const programs = [
-  "examples/fizzbuzz.moss",
-  "examples/memory.moss",
-  "examples/primes.moss",
-  "examples/server.moss",
-  "examples/webapp.moss",
-  "lib/check.moss",
-  "lib/dates.moss",
-  "lib/lists.moss",
-  "lib/numbers.moss",
-  "lib/result.moss",
-  "lib/telegram.moss",
-  "lib/text.moss",
-  "lib/validate.moss",
-  "lib/web.moss",
-  "bench/moss/fib.moss",
-  "bench/moss/list_push.moss",
-  "bench/moss/map_build.moss",
-  "bench/moss/string_build.moss",
-  "bench/moss/sum_loop.moss",
-];
-
-const runnable = [
-  "examples/fizzbuzz.moss",
-  "examples/memory.moss",
-  "examples/primes.moss",
-  "bench/moss/fib.moss",
-  "bench/moss/map_build.moss",
-  "bench/moss/string_build.moss",
-];
-
-const normalized = (source) => {
-  const body = [];
-  for (const statement of parse(source).body) {
-    if (statement.type === "Module") continue;
-    if (statement.type === "Import") {
-      body.push({
-        type: "Let",
-        name: statement.alias || "module",
-        annotation: { type: "Type", name: "map", args: [{ type: "Type", name: "any", args: [], line: 0 }], line: 0 },
-        value: { type: "Map", entries: [], line: 0 },
-        line: 0,
-      });
-      continue;
-    }
-    if (statement.type === "Export") {
-      body.push(statement.declaration);
-      continue;
-    }
-    body.push(statement);
-  }
-  return { type: "Program", body };
-};
+const sourcesIn = (path) => readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
+  const file = join(path, entry.name);
+  if (entry.isDirectory()) return sourcesIn(file);
+  return entry.isFile() && file.endsWith(".moss") ? [file] : [];
+});
 
 const normalize = (bytecode) => ({
   code: bytecode.code,
@@ -73,28 +26,52 @@ const normalize = (bytecode) => ({
 
 function compiled(files) {
   const output = spawnSync(process.execPath, ["bin/moss.js", "selfhost/compile.moss", ...files], {
-    encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024,
+    encoding: "utf8", timeout: 120_000, maxBuffer: 256 * 1024 * 1024,
   });
   assert.equal(output.error, undefined);
   assert.equal(output.status, 0, output.stderr);
   return output.stdout.trim().split("\n").map((line) => JSON.parse(line));
 }
 
-test("the moss compiler emits exactly the bytecode the reference compiler emits", () => {
-  const found = compiled(programs);
-  assert.deepEqual(found.map(({ file }) => file), programs);
+const reference = (file) => {
+  try {
+    return normalize(compileModules(loadModules(resolve(file))));
+  } catch (error) {
+    return { error: error.message };
+  }
+};
+
+test("the compiler in moss links and compiles every source in the repo exactly as the loader does", () => {
+  const files = ["examples", "lib", "selfhost", "bench/moss", "test/fixtures"].flatMap(sourcesIn).sort();
+  assert.ok(files.length >= 60);
+  const found = compiled(files);
+  assert.deepEqual(found.map(({ file }) => file), files);
   for (const report of found) {
-    assert.equal(report.error, undefined, report.error);
-    assert.deepEqual(normalize(report.bytecode), normalize(compile(normalized(readFileSync(report.file, "utf8")))), report.file);
+    const expected = reference(report.file);
+    const actual = report.error === undefined ? normalize(report.bytecode) : { error: report.error };
+    assert.deepEqual(actual, expected, report.file);
   }
 });
+
+const runnable = [
+  "examples/fizzbuzz.moss",
+  "examples/memory.moss",
+  "examples/primes.moss",
+  "examples/results.moss",
+  "examples/libraries.moss",
+  "examples/libraries2.moss",
+  "bench/moss/fib.moss",
+  "bench/moss/map_build.moss",
+  "bench/moss/string_build.moss",
+];
 
 test("bytecode from moss runs on the virtual machine and prints what the reference prints", () => {
   const found = compiled(runnable);
   for (const report of found) {
-    const source = readFileSync(report.file, "utf8");
+    assert.equal(report.error, undefined, report.error);
     const mine = run(JSON.parse(JSON.stringify(report.bytecode)), { output: [], maxSteps: 500_000_000 }).output.join("\n");
-    assert.equal(mine, runSource(source, { maxSteps: 500_000_000 }), report.file);
+    const theirs = run(compileModules(loadModules(resolve(report.file))), { output: [], maxSteps: 500_000_000 }).output.join("\n");
+    assert.equal(mine, theirs, report.file);
   }
 });
 
@@ -109,7 +86,7 @@ const crafted = [
   'fn first(xs: list<any>) -> any {\n  return xs[0];\n}\nprint first(["a", "b"]);',
 ];
 
-test("crafted programs compile to the same bytecode as the reference", () => {
+test("crafted programs compile to the same bytecode and run to the same output", () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-compiler-"));
   try {
     const files = crafted.map((source, index) => {
@@ -120,7 +97,7 @@ test("crafted programs compile to the same bytecode as the reference", () => {
     const found = compiled(files);
     found.forEach((report, index) => {
       assert.equal(report.error, undefined, report.error);
-      assert.deepEqual(normalize(report.bytecode), normalize(compile(crafted[index])), crafted[index]);
+      assert.deepEqual(normalize(report.bytecode), reference(report.file), crafted[index]);
       const mine = run(JSON.parse(JSON.stringify(report.bytecode)), { output: [] }).output.join("\n");
       assert.equal(mine, runSource(crafted[index]), crafted[index]);
     });
@@ -129,24 +106,84 @@ test("crafted programs compile to the same bytecode as the reference", () => {
   }
 });
 
-test("an import is refused with a reason instead of being miscompiled", () => {
-  const dir = mkdtempSync(join(tmpdir(), "moss-compiler-import-"));
+function moduleCase(name, sources) {
+  const dir = mkdtempSync(join(tmpdir(), `moss-modules-${name}-`));
+  for (const [file, source] of Object.entries(sources)) {
+    const path = join(dir, file);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, source);
+  }
+  return dir;
+}
+
+test("a circular import, a duplicate module name and a private member fail with the loader's own words", () => {
+  const cases = [
+    {
+      name: "circular",
+      entry: "a.moss",
+      sources: {
+        "a.moss": 'module a;\nimport "./b.moss" as b;\nexport let x = 1;\nprint b.y;\n',
+        "b.moss": 'module b;\nimport "./a.moss" as a;\nexport let y = 2;\nprint a.x;\n',
+      },
+    },
+    {
+      name: "duplicate",
+      entry: "entry.moss",
+      sources: {
+        "entry.moss": 'module entry;\nimport "./one.moss" as one;\nimport "./two.moss" as two;\nprint one.x;\n',
+        "one.moss": 'module same;\nexport let x = 1;\n',
+        "two.moss": 'module same;\nexport let y = 2;\n',
+      },
+    },
+    {
+      name: "private",
+      entry: "entry.moss",
+      sources: {
+        "entry.moss": 'module entry;\nimport "./lib.moss" as lib;\nprint lib.hidden;\n',
+        "lib.moss": 'module lib;\nlet hidden = 1;\nexport let shown = 2;\n',
+      },
+    },
+  ];
+  for (const item of cases) {
+    const dir = moduleCase(item.name, item.sources);
+    try {
+      const entry = join(dir, item.entry);
+      const [report] = compiled([entry]);
+      const expected = reference(entry);
+      assert.ok(expected.error, item.name);
+      assert.equal(report.error, expected.error, item.name);
+      assert.equal(report.bytecode, undefined, item.name);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a package import is refused with a reason, and a module that exports nothing still links", () => {
+  const dir = moduleCase("packages", {
+    "entry.moss": 'module entry;\nimport "./quiet.moss" as quiet;\nprint 1;\n',
+    "quiet.moss": "module quiet;\nlet value = 1;\nprint value;\n",
+    "wanted.moss": 'module entry;\nimport "pkg:thing" as thing;\nprint thing.x;\n',
+  });
   try {
-    const file = join(dir, "entry.moss");
-    writeFileSync(file, 'import "./other.moss" as other;\nprint other.thing;\n');
-    const [report] = compiled([file]);
-    assert.equal(report.error, "cannot compile an import yet: linking is the JavaScript loader's job at line 1");
+    const quiet = join(dir, "entry.moss");
+    const [linked] = compiled([quiet]);
+    assert.equal(linked.error, undefined, linked.error);
+    assert.deepEqual(normalize(linked.bytecode), reference(quiet));
+
+    const wanted = join(dir, "wanted.moss");
+    const [refused] = compiled([wanted]);
+    assert.equal(refused.error, "cannot load a package import yet: pkg:thing at line 2");
+    assert.equal(refused.bytecode, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("a program the checker refuses never reaches code generation", () => {
-  const dir = mkdtempSync(join(tmpdir(), "moss-compiler-check-"));
+  const dir = moduleCase("checker", { "bad.moss": 'let x: number = "text";\nprint x;\n' });
   try {
-    const file = join(dir, "bad.moss");
-    writeFileSync(file, 'let x: number = "text";\nprint x;\n');
-    const [report] = compiled([file]);
+    const [report] = compiled([join(dir, "bad.moss")]);
     assert.equal(report.error, "let x wants number and is given string at line 1");
     assert.equal(report.bytecode, undefined);
   } finally {
@@ -155,12 +192,10 @@ test("a program the checker refuses never reaches code generation", () => {
 });
 
 test("a syntax error comes back from the parser with the reference message", () => {
-  const dir = mkdtempSync(join(tmpdir(), "moss-compiler-syntax-"));
+  const source = "let = 3;\n";
+  const dir = moduleCase("syntax", { "broken.moss": source });
   try {
-    const source = "let = 3;\n";
-    const file = join(dir, "broken.moss");
-    writeFileSync(file, source);
-    const [report] = compiled([file]);
+    const [report] = compiled([join(dir, "broken.moss")]);
     assert.throws(() => parse(source), (error) => error.message === report.error);
     assert.equal(report.bytecode, undefined);
   } finally {

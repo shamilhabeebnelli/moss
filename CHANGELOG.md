@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**Imports in the moss compiler**
+
+- `selfhost/modules.moss` is the module loader in moss: it reads an entry file and everything it
+  imports, names each module from its `module` line or its file name, resolves imports against the
+  importing file, inlines `use` once, and refuses a circular import, two modules with the same name,
+  and a private name reached through an import, in the loader's own words.
+- `selfhost/compiler.moss` compiles a whole graph now: exports become `module$name`, an import alias is
+  built as a map of the exporting module's names, and the modules compile in load order into one
+  bytecode. `selfhost/compile.moss` parses, loads, checks every module with its imports bound, then
+  compiles.
+- The output is identical to the reference for all 63 `.moss` files in the repository, the compiler's
+  own sources included: instruction list, constant table and line table all match, and the programs
+  that print run to the same output byte for byte.
+- A `pkg:` import is refused with a reason; packages need the manifest and `moss_modules/`, which is
+  its own stage. A missing imported file stops with the host's `read_file` error, because the moss side
+  cannot catch a failing read.
+
 **The compiler in moss**
 
 - `selfhost/compiler.moss` turns the tree from the moss parser into the bytecode the reference VM runs:

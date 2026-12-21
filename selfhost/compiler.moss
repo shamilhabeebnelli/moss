@@ -1,7 +1,7 @@
 module compiler;
 
 fn new_state() {
-  return { code: [], lines: [], constants: [], scopes: [{ names: {}, parent: nil }], loops: [], hidden: 0 };
+  return { code: [], lines: [], constants: [], scopes: [{ names: {}, parent: nil }], loops: [], hidden: 0, module_names: {} };
 }
 
 fn at_line(line) {
@@ -68,6 +68,9 @@ fn name_for(k, name) {
     }
     index = index - 1;
   }
+  if (has(k.module_names, name)) {
+    return k.module_names[name];
+  }
   return name;
 }
 
@@ -78,19 +81,6 @@ fn hidden_name(k, base) {
 
 fn binary_ops() {
   return { "+": "ADD", "-": "SUB", "*": "MUL", "/": "DIV", "%": "MOD", "==": "EQ", "!=": "NE", "<": "LT", "<=": "LE", ">": "GT", ">=": "GE", "and": "AND", "&&": "AND", "or": "OR", "||": "OR" };
-}
-
-fn compile_program(program) -> result<any> {
-  let k = new_state();
-  for (statement in program.body) {
-    compile_statement(k, statement)?;
-  }
-  let line = 0;
-  if (len(k.lines) > 0 and k.lines[len(k.lines) - 1] != nil) {
-    line = k.lines[len(k.lines) - 1];
-  }
-  emit(k, "HALT", nil, line);
-  return ok({ code: k.code, constants: k.constants, lines: k.lines });
 }
 
 fn compile_statement(k, node) -> result<any> {
@@ -434,6 +424,28 @@ fn compile_expression(k, node) -> result<any> {
   return err("cannot compile expression " + kind + at_line(node.line));
 }
 
-export fn compile(program) -> result<any> {
-  return compile_program(program);
+export fn compile_graph(graph) -> result<any> {
+  let k = new_state();
+  for (owner in graph.order) {
+    k.module_names = {};
+    for (statement in owner.body) {
+      if (statement.type == "Let" or statement.type == "Function") {
+        k.module_names[statement.name] = owner.name + "$" + statement.name;
+      }
+    }
+    for (imported in owner.imports) {
+      let names = keys(imported.target.exports);
+      for (name in names) {
+        emit(k, "CONST", constant(k, name), 0);
+        emit(k, "GET", constant(k, imported.target.name + "$" + name), 0);
+      }
+      emit(k, "BUILD_MAP", len(names), 0);
+      emit(k, "DEFINE", constant(k, imported.alias), 0);
+    }
+    for (statement in owner.body) {
+      compile_statement(k, statement)?;
+    }
+  }
+  emit(k, "HALT", nil, 0);
+  return ok({ code: k.code, constants: k.constants, lines: k.lines });
 }
