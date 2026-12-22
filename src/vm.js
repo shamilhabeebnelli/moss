@@ -46,12 +46,14 @@ const isString = (value) => typeof value === "string";
 const isList = (value) => Array.isArray(value);
 const isMap = (value) => value instanceof Map;
 const isFunction = (value) => value && value.__mossFunction === true;
+const isBytes = (value) => value instanceof Uint8Array;
 
 const typeName = (value) => {
   if (value === null || value === undefined) return "nil";
   if (isNumber(value)) return "number";
   if (isString(value)) return "string";
   if (typeof value === "boolean") return "boolean";
+  if (isBytes(value)) return "bytes";
   if (isList(value)) return "list";
   if (isMap(value)) return "map";
   if (isFunction(value)) return "function";
@@ -65,6 +67,7 @@ export const formatValue = (value) => {
   if (isNumber(value)) return Number.isInteger(value) ? String(value) : String(Math.round(value * 1e10) / 1e10);
   if (isString(value)) return value;
   if (typeof value === "boolean") return value ? "true" : "false";
+  if (isBytes(value)) return `<bytes ${value.length}>`;
   if (isList(value)) return `[${value.map(formatValue).join(", ")}]`;
   if (isMap(value)) return `{${[...value.entries()].map(([k, v]) => `${k}: ${formatValue(v)}`).join(", ")}}`;
   if (isFunction(value)) return `<fn ${value.name}>`;
@@ -78,6 +81,13 @@ const truthy = (value) => {
 };
 
 const equal = (left, right) => {
+  if (isBytes(left) && isBytes(right)) {
+    if (left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] !== right[index]) return false;
+    }
+    return true;
+  }
   if (isNumber(left) && isNumber(right)) return left === right;
   if (isString(left) && isString(right)) return left === right;
   if (typeof left === "boolean" || typeof right === "boolean") return left === right;
@@ -105,6 +115,7 @@ const deepEqual = (left, right) => {
 
 const toJs = (value) => {
   if (value === null || value === undefined) return null;
+  if (isBytes(value)) throw new Error("json cannot carry bytes: encode them with base64_encode first");
   if (isList(value)) return value.map(toJs);
   if (isMap(value)) {
     const object = {};
@@ -138,7 +149,7 @@ export function createBuiltins(output, host = null, controls = null) {
 
   define("len", 1, (args, line) => {
     const value = args[0];
-    if (isString(value) || isList(value)) return value.length;
+    if (isString(value) || isList(value) || isBytes(value)) return value.length;
     if (isMap(value)) return value.size;
     throw new RuntimeError(`len() cannot measure a ${typeName(value)}`, line);
   });
@@ -167,6 +178,20 @@ export function createBuiltins(output, host = null, controls = null) {
     }
   };
 
+
+  const asBytesResult = (work) => {
+    try {
+      const answer = work();
+      const headers = new Map(Object.entries(answer.headers || {}));
+      return new Map([
+        ["ok", true],
+        ["value", new Map([["status", answer.status], ["body", answer.bytes], ["headers", headers]])],
+      ]);
+    } catch (error) {
+      return new Map([["ok", false], ["error", error.message]]);
+    }
+  };
+
   const headerObject = (headers) => {
     if (headers === null || headers === undefined) return {};
     if (!isMap(headers)) throw new RuntimeError("http headers must be a map", 0);
@@ -182,6 +207,78 @@ export function createBuiltins(output, host = null, controls = null) {
 
   define("http_get", 2, (args, line) => asResult(() => needsHttp(line)({ method: "GET", url: String(args[0]), headers: headerObject(args[1]) })));
   define("http_post", 3, (args, line) => asResult(() => needsHttp(line)({ method: "POST", url: String(args[0]), body: formatValue(args[1]), headers: headerObject(args[2]) })));
+
+
+  const bytesOf = (value, line, what) => {
+    if (!isBytes(value)) throw new RuntimeError(`${what} needs bytes and is given a ${typeName(value)}`, line);
+    return value;
+  };
+
+  define("bytes_from_codes", 1, (args, line) => {
+    if (!isList(args[0])) throw new RuntimeError("bytes_from_codes() needs a list of numbers", line);
+    const bytes = new Uint8Array(args[0].length);
+    args[0].forEach((code, index) => {
+      if (!isNumber(code) || !Number.isInteger(code) || code < 0 || code > 255) {
+        throw new RuntimeError(`bytes_from_codes() needs whole numbers from 0 to 255, and item ${index + 1} is ${formatValue(code)}`, line);
+      }
+      bytes[index] = code;
+    });
+    return bytes;
+  });
+
+  define("bytes_codes", 1, (args, line) => [...bytesOf(args[0], line, "bytes_codes()")]);
+
+  define("bytes_len", 1, (args, line) => bytesOf(args[0], line, "bytes_len()").length);
+
+  define("bytes_slice", 3, (args, line) => {
+    const bytes = bytesOf(args[0], line, "bytes_slice()");
+    const start = args[1];
+    const end = args[2];
+    if (!isNumber(start) || !isNumber(end)) throw new RuntimeError("bytes_slice() needs numbers for start and end", line);
+    return bytes.slice(start, end);
+  });
+
+  define("bytes_join", 1, (args, line) => {
+    if (!isList(args[0])) throw new RuntimeError("bytes_join() needs a list of bytes", line);
+    let total = 0;
+    for (const part of args[0]) total += bytesOf(part, line, "bytes_join()").length;
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (const part of args[0]) {
+      joined.set(part, offset);
+      offset += part.length;
+    }
+    return joined;
+  });
+
+  define("bytes_from_text", 1, (args, line) => {
+    if (!isString(args[0])) throw new RuntimeError(`bytes_from_text() needs a string and is given a ${typeName(args[0])}`, line);
+    return new Uint8Array(Buffer.from(args[0], "utf8"));
+  });
+
+  define("bytes_text", 1, (args, line) => {
+    const bytes = bytesOf(args[0], line, "bytes_text()");
+    const text = Buffer.from(bytes).toString("utf8");
+    if (Buffer.from(text, "utf8").length !== bytes.length) {
+      return new Map([["ok", false], ["error", "bytes_text() was given bytes that are not utf-8"]]);
+    }
+    return new Map([["ok", true], ["value", text]]);
+  });
+
+  define("base64_encode", 1, (args, line) => Buffer.from(bytesOf(args[0], line, "base64_encode()")).toString("base64"));
+
+  define("base64_decode", 1, (args, line) => {
+    if (!isString(args[0])) return new Map([["ok", false], ["error", `base64_decode() needs a string and is given a ${typeName(args[0])}`]]);
+    const text = args[0].replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) {
+      return new Map([["ok", false], ["error", "base64_decode() was given something that is not base64"]]);
+    }
+    return new Map([["ok", true], ["value", new Uint8Array(Buffer.from(text, "base64"))]]);
+  });
+
+  define("http_get_bytes", 2, (args, line) => asBytesResult(() => needsHttp(line)({ method: "GET", url: String(args[0]), headers: headerObject(args[1]), binary: true })));
+
+  define("http_post_bytes", 3, (args, line) => asBytesResult(() => needsHttp(line)({ method: "POST", url: String(args[0]), bodyBytes: Buffer.from(bytesOf(args[2], line, "http_post_bytes()")).toString("base64"), headers: headerObject(args[1]), binary: true })));
 
   define("env", 1, (args, line) => {
     const name = String(args[0]);
@@ -339,6 +436,7 @@ export function createBuiltins(output, host = null, controls = null) {
   define("slice", 3, (args, line) => {
     const [value, start, end] = args;
     if (!isNumber(start) || !isNumber(end)) throw new RuntimeError("slice() needs numbers for start and end", line);
+    if (isBytes(value)) return value.slice(start, end);
     if (isString(value) || isList(value)) return value.slice(start, end);
     throw new RuntimeError(`slice() cannot cut a ${typeName(value)}`, line);
   });

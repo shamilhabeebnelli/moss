@@ -93,10 +93,34 @@ decides the answer.
 | `list<T>` | `[1, 2, 3]` | ordered, mutable, `+` concatenates |
 | `map<T>` | `{ name: "moss" }` | keys are strings, values are all `T`, mutable |
 | `result<T>` | `ok(1)`, `err("no")` | see section 7 |
+| `bytes` | `bytes_from_codes([80, 75])` | octets, one to one; see section 3.1 |
 | `fn(...)->T` | `fn (n: number) -> number { return n; }` | first-class, closes over its scope |
 | `any` | | the escape hatch: no checking |
 
 `type(x)` returns the type name of a value as a string.
+
+### 3.1 Bytes
+
+A `bytes` value is a sequence of octets, each one a whole number from 0 to 255, and it is the only value
+that can carry arbitrary binary data: a `string` is text, and text that has been through UTF-8 cannot
+hold `0xFF` on its own or a lone `0x80`. A bytes value has a length, can be sliced, joined and compared
+for equality with `==`, and prints as `<bytes n>`. It is not a string and does not convert to one
+silently.
+
+| Builtin | Gives |
+| --- | --- |
+| `bytes_from_codes(list<number>)` | bytes from octets, refusing anything outside 0 to 255 |
+| `bytes_codes(bytes)` | the octets as a `list<number>` |
+| `bytes_len(bytes)` | the number of octets |
+| `bytes_slice(bytes, start, end)` | the octets from `start` up to `end` |
+| `bytes_join(list<bytes>)` | one bytes value holding every part in order |
+| `bytes_from_text(string)` | the UTF-8 encoding of a string |
+| `bytes_text(bytes)` | `result<string>`, and an error when the octets are not UTF-8 |
+| `base64_encode(bytes)` | the base64 text of the octets |
+| `base64_decode(string)` | `result<bytes>`, and an error when the text is not base64 |
+
+`json_stringify` refuses a bytes value with an error instead of writing something that only looks like
+it: encode with `base64_encode` first. `len` and `slice` also accept bytes.
 
 `1 == "1"` is `false`: a number never equals a string, and there is no coercion in `==`.
 
@@ -201,7 +225,9 @@ hanging.
 ## 10. Talking to the web
 
 - `http_get(url, headers)` and `http_post(url, body, headers)` return `result<map<any>>` with `status`,
-  `headers` and `body`. The default timeout is 65 seconds.
+  `headers` and `body` as text. The default timeout is 65 seconds.
+- `http_get_bytes(url, headers)` and `http_post_bytes(url, headers, bytes)` return `result<map<any>>`
+  with `status`, `headers` and `body` as bytes, so a download or an upload is not decoded as text.
 - `parse_json(text)` returns `result<any>`.
 - `env(name)` reads an environment variable, or `nil` when it is not set.
 - `read_file(path)` returns a file as text when run from the JavaScript CLI, or in a host that supplies file access.

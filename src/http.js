@@ -31,5 +31,9 @@ export function requestSync(options) {
     if (typeof parsed?.error === "string" && parsed.error.trim()) throw new Error(parsed.error);
     throw new Error("HTTP helper returned a failure without diagnostics");
   }
+  if (options.binary) {
+    const { status, headers, body } = parsed.result;
+    return { status, headers, bytes: new Uint8Array(Buffer.from(body || "", "base64")) };
+  }
   return parsed.result;
 }

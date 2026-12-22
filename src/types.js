@@ -1,7 +1,7 @@
 export const ANY = "any";
 export const NIL = "nil";
 
-const BASE = new Set(["number", "string", "boolean", "nil", "any"]);
+const BASE = new Set(["number", "string", "boolean", "nil", "any", "bytes"]);
 
 export function typeFromNode(node) {
   if (!node) return ANY;

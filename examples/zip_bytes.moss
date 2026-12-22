@@ -1,0 +1,134 @@
+fn xor32(left, right) {
+  let result = 0;
+  let place = 1;
+  let a = left;
+  let b = right;
+  for (bit in 0..32) {
+    if (a % 2 != b % 2) {
+      result = result + place;
+    }
+    a = floor(a / 2);
+    b = floor(b / 2);
+    place = place * 2;
+  }
+  return result;
+}
+
+fn crc32(data) {
+  let crc = 4294967295;
+  for (code in bytes_codes(data)) {
+    crc = xor32(crc, code);
+    for (bit in 0..8) {
+      if (crc % 2 == 1) {
+        crc = xor32(floor(crc / 2), 3988292384);
+      } else {
+        crc = floor(crc / 2);
+      }
+    }
+  }
+  return xor32(crc, 4294967295);
+}
+
+fn put_u16(out, value) {
+  push(out, value % 256);
+  push(out, floor(value / 256) % 256);
+}
+
+fn put_u32(out, value) {
+  push(out, value % 256);
+  push(out, floor(value / 256) % 256);
+  push(out, floor(value / 65536) % 256);
+  push(out, floor(value / 16777216) % 256);
+}
+
+fn put_bytes(out, data) {
+  for (code in bytes_codes(data)) {
+    push(out, code);
+  }
+}
+
+fn zip(entries) {
+  let out = [];
+  let names = [];
+  let crcs = [];
+  let sizes = [];
+  let offsets = [];
+  for (entry in entries) {
+    let name = bytes_from_text(entry.name);
+    let data = entry.data;
+    let crc = crc32(data);
+    push(names, name);
+    push(crcs, crc);
+    push(sizes, bytes_len(data));
+    push(offsets, len(out));
+    put_u32(out, 67324752);
+    put_u16(out, 20);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u32(out, crc);
+    put_u32(out, bytes_len(data));
+    put_u32(out, bytes_len(data));
+    put_u16(out, bytes_len(name));
+    put_u16(out, 0);
+    put_bytes(out, name);
+    put_bytes(out, data);
+  }
+  let directory = len(out);
+  for (index in 0..len(entries)) {
+    let name = names[index];
+    put_u32(out, 33639248);
+    put_u16(out, 20);
+    put_u16(out, 20);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u32(out, crcs[index]);
+    put_u32(out, sizes[index]);
+    put_u32(out, sizes[index]);
+    put_u16(out, bytes_len(name));
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u16(out, 0);
+    put_u32(out, 0);
+    put_u32(out, offsets[index]);
+    put_bytes(out, name);
+  }
+  let directory_size = len(out) - directory;
+  put_u32(out, 101010256);
+  put_u16(out, 0);
+  put_u16(out, 0);
+  put_u16(out, len(entries));
+  put_u16(out, len(entries));
+  put_u32(out, directory_size);
+  put_u32(out, directory);
+  put_u16(out, 0);
+  return bytes_from_codes(out);
+}
+
+let entries = [{ name: "hello.txt", data: bytes_from_text("hello from moss") }, { name: "raw.bin", data: bytes_from_codes([0, 1, 2, 250, 255]) }];
+
+let archive = zip(entries);
+
+print "zip bytes: " + str(bytes_len(archive));
+
+print "starts with PK: " + str(bytes_codes(bytes_slice(archive, 0, 4)));
+
+print "zip base64: " + base64_encode(archive);
+
+let files = args();
+
+if (len(files) > 0) {
+  let answer = http_post_bytes(files[0], { "content-type": "application/zip" }, archive);
+  if (is_err(answer)) {
+    print "post failed: " + error_of(answer);
+  } else {
+    let body = unwrap(answer).body;
+    print "status: " + str(unwrap(answer).status);
+    print "returned bytes: " + str(bytes_len(body));
+    print "round trip identical: " + str(body == archive);
+  }
+}
