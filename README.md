@@ -582,10 +582,14 @@ code disagree, the code is right and the spec is the bug.
 - **The server is a pool of separate interpreters, not shared-memory threads.** Four workers by default,
   each with its own copy of the program and its own heap, so a global counter is not shared and there is
   no way to pass a live list from one request to another worker. No `await` or async in the language, no
-  streaming, no TLS yet, no cookies, no sessions, no uploads beyond a request body read into memory, and
-  no outbound HTTP client at all.
-- **Recursion is limited by the host stack.** Deep recursion fails with a JavaScript stack overflow
-  rather than a moss error.
+  streaming, no TLS yet, no cookies, no sessions, and no uploads beyond a request body read into memory.
+  Programs do have an outbound HTTP client (`http_get`, `http_post`) and a Telegram client built on it,
+  but only on the JavaScript engine; the Rust engine has neither, so a program that calls them runs on
+  JavaScript only.
+- **Recursion is limited by the engine.** The JavaScript machine keeps its own call frames, so a
+  recursive moss function runs a million calls deep without trouble; the Rust engine walks the tree and
+  recurses on the Rust stack, so deep recursion there fails with a host stack overflow rather than a
+  moss error.
 - **The collector is mark and sweep, not an allocator.** It tracks lists, maps, closures and scopes and
   frees them deterministically, but it does not move or compact objects, and strings and bytecode are
   left to the host. There are no weak references and no finalisers.
@@ -597,4 +601,6 @@ code disagree, the code is right and the spec is the bug.
 
 GPL-3.0-or-later for the whole thing, LGPL-3.0-or-later for the reusable pieces (`lexer.js`,
 `parser.js`, `compiler.js`, `vm.js`) so they can be lifted into another project. See `LICENSE` and
-`LICENSE.LGPL`. No MIT.
+`LICENSE.LGPL`. No MIT. Those four files are the ones the LGPL covers and every other file is
+GPL-3.0-or-later; `package.json` declares the package as a whole GPL-3.0-or-later, and no source file
+carries a per-file header, so the two licence files are the grant.
