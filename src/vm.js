@@ -363,6 +363,26 @@ export function createBuiltins(output, host = null, controls = null) {
   }));
 
   define("args", 0, () => [...(controls?.argv || [])]);
+
+  define("run", 2, (args, line) => {
+    const command = args[0];
+    if (!isList(command)) throw new RuntimeError("run() needs a list of words to run", line);
+    for (const word of command) {
+      if (!isString(word)) throw new RuntimeError("run() needs every word to be a string", line);
+    }
+    if (command.length === 0) throw new RuntimeError("run() needs a program to run", line);
+    const budget = args[1];
+    if (!isNumber(budget) || budget < 0) throw new RuntimeError("run() needs a time limit in milliseconds", line);
+    return asFileResult(() => {
+      const answer = fileHook("run", "runProgram", line)(command, budget);
+      return new Map([
+        ["status", answer.status],
+        ["timed_out", answer.timedOut],
+        ["stdout", answer.stdout],
+        ["stderr", answer.stderr],
+      ]);
+    });
+  });
   define("sleep", 1, (args, line) => {
     const milliseconds = args[0];
     if (!isNumber(milliseconds) || milliseconds < 0) throw new RuntimeError("sleep() needs a number of milliseconds", line);
@@ -633,7 +653,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, inflate: options.inflate || null, deflate: options.deflate || null, deflateRaw: options.deflateRaw || null, argv: options.argv || [] });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, inflate: options.inflate || null, deflate: options.deflate || null, deflateRaw: options.deflateRaw || null, runProgram: options.runProgram || null, argv: options.argv || [] });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;
