@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**The compiler compiles itself**
+
+- The compiler in moss compiles its own source, and the compiler it builds reaches a fixed point:
+  compiling the compiler with the compiler it built produces identical bytes. All three stages are
+  267,705 bytes, byte for byte the same.
+- The compiler built by itself is a working compiler, not a stub: it compiles all 63 program files in
+  the repository to bytecode identical to the reference compiler's, runs the compiled programs to the
+  same output, and refuses what the reference refuses in the same words.
+- The bytecode still runs on the JavaScript virtual machine, so a bootstrap that needs no JavaScript
+  is the next stage, not this one.
+
 **Imports in the moss compiler**
 
 - `selfhost/modules.moss` is the module loader in moss: it reads an entry file and everything it

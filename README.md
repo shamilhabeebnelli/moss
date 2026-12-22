@@ -566,7 +566,7 @@ turns the checked trees into the bytecode the virtual machine runs. None of the 
 program. Each writes one JSON record per file.
 
 ```sh
-git clone --branch selfhost-modules https://github.com/shamilhabeebnelli/moss.git
+git clone --branch selfhost-bootstrap https://github.com/shamilhabeebnelli/moss.git
 cd moss
 node bin/moss.js selfhost/tokenize.moss examples/fizzbuzz.moss
 node bin/moss.js selfhost/parse.moss examples/fizzbuzz.moss selfhost/parser.moss
@@ -586,7 +586,7 @@ node bin/moss.js bytecode /tmp/results.json
 program is bytecode, not source, so that is the command that runs it. To run the focused tests:
 
 ```sh
-node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js test/selfhost-checker.test.js test/selfhost-compiler.test.js
+node --test test/selfhost-lexer.test.js test/selfhost-parser.test.js test/selfhost-checker.test.js test/selfhost-compiler.test.js test/selfhost-bootstrap.test.js
 ```
 
 The tests compare tokens, trees, warnings, error messages and bytecode with the JavaScript reference
@@ -626,9 +626,30 @@ must still consume the hidden `range` name first. Loading modules in moss caught
 knowing: `module` is a keyword, so it cannot be a parameter name or a field name. There are tests for
 the fixes.
 
-This is a front end, a loader and a code generator, not a self-hosting compiler. Compiling the
-compiler itself to run on the Rust engine, and a bootstrap that needs no JavaScript at all, remain to
-be done.
+### The compiler compiles itself
+
+The compiler in moss can compile its own source. The result is a compiler written in bytecode, and it
+reaches a fixed point: compiling the compiler with the compiler it built produces the same bytes.
+
+```sh
+node bin/moss.js selfhost/compile.moss selfhost/compile.moss > /tmp/stage0.json
+node bin/moss.js bytecode /tmp/stage0.json selfhost/compile.moss > /tmp/stage1.json
+node bin/moss.js bytecode /tmp/stage1.json selfhost/compile.moss > /tmp/stage2.json
+cmp /tmp/stage0.json /tmp/stage1.json && cmp /tmp/stage1.json /tmp/stage2.json && echo fixed point
+```
+
+All three files are 267,705 bytes and identical. The second command is the interesting one: it runs a
+compiler that exists only as bytecode, produced by moss, and that compiler reads the compiler's own
+sources, loads their modules, checks them and writes their bytecode. The tests go further than the
+demo: the compiler built by itself compiles all 63 program files in the repository to bytecode
+identical to the reference compiler's, prints the same output when those programs run, and refuses
+what the reference refuses in the same words.
+
+What this does not prove. The bytecode still runs on the JavaScript virtual machine, so JavaScript is
+still required to run moss; a bootstrap that needs no JavaScript means the Rust engine running the
+same bytecode, which is the next stage. And the compiler built by itself is not faster or smaller
+than the reference one: it is the same compiler, reached from moss instead of from JavaScript.
+
 
 ## The specification
 
