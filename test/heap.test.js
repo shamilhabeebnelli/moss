@@ -106,10 +106,13 @@ test("a pinned value is never swept", () => {
 
 test("marking follows a map's keys and values", () => {
   const heap = new Heap(10);
-  const inner = heap.track([1]);
-  const table = heap.track(new Map([["inner", inner]]));
+  const key = heap.track([1]);
+  const value = heap.track([2]);
+  const table = heap.track(new Map([[key, value], ["primitive", 3]]));
   heap.collect([table]);
-  assert.deepEqual(inner, [1]);
+  assert.deepEqual(key, [1]);
+  assert.deepEqual(value, [2]);
+  assert.equal(table.get("primitive"), 3);
 });
 
 test("collection during a program does not break deep recursion", () => {

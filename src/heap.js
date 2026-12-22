@@ -3,7 +3,7 @@ const isMap = (value) => value instanceof Map;
 const isEnvironment = (value) => value !== null && typeof value === "object" && value.vars instanceof Map && "parent" in value;
 const isClosure = (value) => value !== null && typeof value === "object" && value.__mossFunction === true && "closure" in value;
 
-export const isTrackable = (value) => isList(value) || isMap(value) || isEnvironment(value) || isClosure(value);
+export const isTrackable = (value) => value !== null && typeof value === "object" && (isList(value) || isMap(value) || isEnvironment(value) || isClosure(value));
 
 const release = (value) => {
   if (isList(value)) {
