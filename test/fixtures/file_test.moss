@@ -1,0 +1,15 @@
+test("a test case can write, append and read a file", fn () {
+  let path = "/tmp/moss-test-runner.txt";
+  assert_true(is_ok(write_file(path, "from a test")));
+  assert_equal(unwrap(read_file(path)), "from a test");
+  assert_true(is_ok(append_file(path, " and more")));
+  assert_equal(unwrap(read_file(path)), "from a test and more");
+});
+
+test("a test case can round trip bytes and compression", fn () {
+  let path = "/tmp/moss-test-runner.bin";
+  let data = bytes_from_codes([0, 1, 255]);
+  assert_true(is_ok(write_bytes(path, data)));
+  assert_equal(unwrap(read_bytes(path)), data);
+  assert_true(unwrap(inflate(unwrap(deflate(data)))) == data);
+});

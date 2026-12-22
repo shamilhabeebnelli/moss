@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Tests run with the same host as a program**
+
+- `moss test` gives every test case the file and compression hooks a normal run has, so a case can
+  write a file, read it back, deflate it and check it, instead of failing on a missing host.
+- The hooks live in one place, `src/host.js`, used by the command line and by the test runner.
+
 **Compression**
 
 - `inflate(bytes)` reads a zlib stream or a raw deflate stream, stored, fixed Huffman or dynamic

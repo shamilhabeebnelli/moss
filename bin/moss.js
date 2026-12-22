@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
-import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
+import { readFileSync, statSync, readdirSync } from "node:fs";
+import { fileHost } from "../src/host.js";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
@@ -290,21 +290,7 @@ if (file) {
     const output = [];
     const bytecode = compileModules(loadModules(file));
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
-                                   readFile: (path) => readFileSync(path, "utf8"), argv: args.slice(fileAt + 1),
-                                   writeFile: (path, text) => writeFileSync(path, text),
-                                   appendFile: (path, text) => appendFileSync(path, text),
-                                   readBytes: (path) => new Uint8Array(readFileSync(path)),
-                                   writeBytes: (path, data) => writeFileSync(path, data),
-                                   appendBytes: (path, data) => appendFileSync(path, data),
-                                   inflate: (data) => {
-                                     try {
-                                       return new Uint8Array(inflateSync(data));
-                                     } catch {
-                                       return new Uint8Array(inflateRawSync(data));
-                                     }
-                                   },
-                                   deflate: (data) => new Uint8Array(deflateSync(data)),
-                                   deflateRaw: (data) => new Uint8Array(deflateRawSync(data)),
+                                   ...fileHost(args.slice(fileAt + 1)),
                                    onOutput: (line) => console.log(line),
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: 500_000_000 });

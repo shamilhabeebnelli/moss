@@ -4,6 +4,7 @@ import { loadModules } from "./modules.js";
 import { compileModules } from "./compiler.js";
 import { run, callFunction } from "./vm.js";
 import { requestSync } from "./http.js";
+import { fileHost } from "./host.js";
 
 export const TEST_SUFFIX = "_test.moss";
 
@@ -30,6 +31,7 @@ export function runTestFile(file, options = {}) {
     output,
     http: options.http || requestSync,
     env: (name) => process.env[name],
+    ...fileHost(options.argv || []),
     tests: collect,
     onOutput: () => {},
     maxSteps: 500_000_000,
@@ -42,6 +44,7 @@ export function runTestFile(file, options = {}) {
         output,
         http: options.http || requestSync,
         env: (name) => process.env[name],
+        ...fileHost(options.argv || []),
         tests: collect,
         maxSteps: 500_000_000,
       });

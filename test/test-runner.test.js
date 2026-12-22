@@ -25,6 +25,12 @@ test("a failing case does not stop the cases after it", () => {
   assert.equal(summary.passed, 2);
 });
 
+test("a test case can use files and compression like a normal run", () => {
+  const summary = runTests(["test/fixtures/file_test.moss"]);
+  assert.equal(summary.passed, 2);
+  assert.equal(summary.failed, 0);
+});
+
 test("a file with no cases is reported as empty rather than passing silently", () => {
   const summary = runTests(["test/fixtures/no_cases_test.moss"]);
   assert.equal(summary.reports[0].cases.length, 0);
