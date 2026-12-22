@@ -296,15 +296,50 @@ export function createBuiltins(output, host = null, controls = null) {
     }
   });
 
-  define("read_file", 1, (args, line) => {
-    if (!isString(args[0])) throw new RuntimeError("read_file() needs a path in quotes", line);
-    if (!controls?.readFile) throw new RuntimeError("read_file() needs a host with file access", line);
+  const asFileResult = (work) => {
     try {
-      return controls.readFile(args[0]);
+      return new Map([["ok", true], ["value", work()]]);
     } catch (error) {
-      throw new RuntimeError(`cannot read ${args[0]}: ${error.message}`, line);
+      return new Map([["ok", false], ["error", error.message]]);
     }
-  });
+  };
+
+  const filePath = (name, value, line) => {
+    if (!isString(value)) throw new RuntimeError(`${name}() needs a path in quotes`, line);
+    return value;
+  };
+
+  const fileHook = (name, hook, line) => {
+    if (!controls?.[hook]) throw new RuntimeError(`${name}() needs a host with file access`, line);
+    return controls[hook];
+  };
+
+  define("read_file", 1, (args, line) => asFileResult(() =>
+    fileHook("read_file", "readFile", line)(filePath("read_file", args[0], line))));
+
+  define("write_file", 2, (args, line) => asFileResult(() => {
+    fileHook("write_file", "writeFile", line)(filePath("write_file", args[0], line), String(args[1]));
+    return null;
+  }));
+
+  define("append_file", 2, (args, line) => asFileResult(() => {
+    fileHook("append_file", "appendFile", line)(filePath("append_file", args[0], line), String(args[1]));
+    return null;
+  }));
+
+  define("read_bytes", 1, (args, line) => asFileResult(() =>
+    fileHook("read_bytes", "readBytes", line)(filePath("read_bytes", args[0], line))));
+
+  define("write_bytes", 2, (args, line) => asFileResult(() => {
+    fileHook("write_bytes", "writeBytes", line)(filePath("write_bytes", args[0], line), bytesOf(args[1], line, "write_bytes()"));
+    return null;
+  }));
+
+  define("append_bytes", 2, (args, line) => asFileResult(() => {
+    fileHook("append_bytes", "appendBytes", line)(filePath("append_bytes", args[0], line), bytesOf(args[1], line, "append_bytes()"));
+    return null;
+  }));
+
   define("args", 0, () => [...(controls?.argv || [])]);
   define("sleep", 1, (args, line) => {
     const milliseconds = args[0];
@@ -576,7 +611,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, argv: options.argv || [] });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, argv: options.argv || [] });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;

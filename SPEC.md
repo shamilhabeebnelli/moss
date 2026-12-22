@@ -232,6 +232,15 @@ hanging.
 - `parse_json(text)` returns `result<any>`.
 - `env(name)` reads an environment variable, or `nil` when it is not set.
 
+Files, all returning results and none of them throwing:
+
+- `read_file(path)` gives `result<string>`, the file as UTF-8 text.
+- `write_file(path, text)` and `append_file(path, text)` give `result<nil>`.
+- `read_bytes(path)` gives `result<bytes>`; `write_bytes(path, bytes)` and `append_bytes(path, bytes)`
+  give `result<nil>`.
+- A failure answers with the host's own message, such as `ENOENT: no such file or directory`, through
+  `error_of`.
+
 `lib/telegram.moss` is a working Telegram client built on those three, and `examples/telegram_bot.moss`
 is a bot built on that.
 

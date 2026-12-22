@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Files**
+
+- `read_file`, `write_file` and `append_file` for text, and `read_bytes`, `write_bytes` and
+  `append_bytes` for octets, so a program can keep state, logs and caches between runs.
+- All six return results: a missing file or a refused write is a value handled with `is_err` and
+  `error_of`, not a crash. `read_file` used to return a bare string and throw; it returns
+  `result<string>` now.
+- Text and bytes stay separate, because a binary file read as text is a corrupted file.
+
 **Bytes**
 
 - A `bytes` value carries arbitrary octets, one to one, which a string cannot: `bytes_from_codes`,

@@ -577,6 +577,37 @@ is a decision the program should make itself; there is no streaming read or writ
 file; and the Rust engine does not have bytes yet, so a program that uses them runs on the JavaScript
 engine only.
 
+## Files
+
+A program can keep state between runs. Reading and writing return results, so a missing file or a full
+disk is a value to handle, not a crash.
+
+```moss
+let path = "counter.json";
+let count = 0;
+if (is_ok(read_file(path))) {
+  count = unwrap(parse_json(unwrap(read_file(path)))).count;
+}
+count = count + 1;
+write_file(path, json_stringify({"count": count}));
+print count;
+```
+
+| Builtin | Gives |
+| --- | --- |
+| `read_file(path)` | `result<string>`, the file as UTF-8 text |
+| `write_file(path, text)` | `result<nil>`, replacing what was there |
+| `append_file(path, text)` | `result<nil>`, adding to the end |
+| `read_bytes(path)` | `result<bytes>`, the file as octets |
+| `write_bytes(path, bytes)` | `result<nil>` |
+| `append_bytes(path, bytes)` | `result<nil>` |
+
+Text and bytes are separate on purpose: a PNG read as text is a corrupted PNG, and a bytes value cannot
+be printed or put in JSON, so the program says which one it means. A failed call answers with the host's
+own reason, such as `ENOENT: no such file or directory`, through `error_of`. Nothing is buffered or
+locked: two programs writing the same file at the same time will interleave, which is honest for a
+language this size and worth knowing before relying on it.
+
 ## The specification
 
 `SPEC.md` is the language reference: the tokens, the grammar with its precedence table, the values and
