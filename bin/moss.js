@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { appendFileSync, readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
+import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
@@ -295,6 +296,15 @@ if (file) {
                                    readBytes: (path) => new Uint8Array(readFileSync(path)),
                                    writeBytes: (path, data) => writeFileSync(path, data),
                                    appendBytes: (path, data) => appendFileSync(path, data),
+                                   inflate: (data) => {
+                                     try {
+                                       return new Uint8Array(inflateSync(data));
+                                     } catch {
+                                       return new Uint8Array(inflateRawSync(data));
+                                     }
+                                   },
+                                   deflate: (data) => new Uint8Array(deflateSync(data)),
+                                   deflateRaw: (data) => new Uint8Array(deflateRawSync(data)),
                                    onOutput: (line) => console.log(line),
                                    host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
                                    maxSteps: 500_000_000 });

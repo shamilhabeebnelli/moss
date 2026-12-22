@@ -241,6 +241,13 @@ Files, all returning results and none of them throwing:
 - A failure answers with the host's own message, such as `ENOENT: no such file or directory`, through
   `error_of`.
 
+Compression, all returning results:
+
+- `inflate(bytes)` gives `result<bytes>`, the plain bytes of a zlib stream or a raw deflate stream, with
+  stored, fixed Huffman and dynamic Huffman blocks.
+- `deflate(bytes)` gives `result<bytes>` with a zlib wrapper, and `deflate_raw(bytes)` gives a raw
+  deflate stream, which is what a ZIP entry holds.
+
 `lib/telegram.moss` is a working Telegram client built on those three, and `examples/telegram_bot.moss`
 is a bot built on that.
 

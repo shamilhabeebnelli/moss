@@ -35,6 +35,8 @@ const BUILTIN_TYPES = new Map([
   ["read_file", "fn(string) -> result<string>"], ["args", "fn() -> list<string>"],
   ["write_file", "fn(string, string) -> result<nil>"], ["append_file", "fn(string, string) -> result<nil>"],
   ["read_bytes", "fn(string) -> result<bytes>"], ["write_bytes", "fn(string, bytes) -> result<nil>"],
+  ["inflate", "fn(bytes) -> result<bytes>"], ["deflate", "fn(bytes) -> result<bytes>"],
+  ["deflate_raw", "fn(bytes) -> result<bytes>"],
   ["append_bytes", "fn(string, bytes) -> result<nil>"],
   ["http_get", "fn(string, any) -> result<map<any>>"],
   ["http_post", "fn(string, any, any) -> result<map<any>>"],

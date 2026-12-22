@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Compression**
+
+- `inflate(bytes)` reads a zlib stream or a raw deflate stream, stored, fixed Huffman or dynamic
+  Huffman blocks, and gives back `result<bytes>`, so the text inside a PDF stream or a DOCX entry can
+  be read at last.
+- `deflate(bytes)` writes a zlib wrapper and `deflate_raw(bytes)` writes a raw deflate stream, so a
+  DOCX or a PDF can be written as well as read.
+- The work is the host's zlib on the JavaScript engine, not a decoder written in moss, and the README
+  says so. The Rust engine has no compression yet.
+
 **Files**
 
 - `read_file`, `write_file` and `append_file` for text, and `read_bytes`, `write_bytes` and

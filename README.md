@@ -608,6 +608,27 @@ own reason, such as `ENOENT: no such file or directory`, through `error_of`. Not
 locked: two programs writing the same file at the same time will interleave, which is honest for a
 language this size and worth knowing before relying on it.
 
+## Compression
+
+A PDF stream and a DOCX entry both keep their text deflated, so bytes alone cannot read an uploaded
+document. `inflate` takes bytes and gives back the plain bytes, accepting a zlib wrapper or a raw
+deflate stream, and it covers all three block types: stored, fixed Huffman and dynamic Huffman.
+
+```moss
+let packed = unwrap(read_bytes("word/document.xml.deflate"));
+let plain = unwrap(inflate(packed));
+print unwrap(bytes_text(plain));
+```
+
+`deflate(bytes)` writes a zlib wrapper and `deflate_raw(bytes)` writes a raw stream, which is what a ZIP
+entry wants, so a DOCX or a PDF can be written as well as read. All three return results.
+
+This is the host's zlib doing the work, on the JavaScript engine, not a decoder written in moss. A
+correct inflate written by hand is a week of work and a reliable source of subtle bugs, and the language
+does not need its own copy to be useful; what matters is that a moss program can read and write the
+format. The Rust engine has no inflate yet, so a program that uses these runs on the JavaScript engine
+only.
+
 ## The specification
 
 `SPEC.md` is the language reference: the tokens, the grammar with its precedence table, the values and

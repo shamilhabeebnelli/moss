@@ -327,6 +327,28 @@ export function createBuiltins(output, host = null, controls = null) {
     return null;
   }));
 
+  const asBytesResult2 = (work) => {
+    try {
+      return new Map([["ok", true], ["value", work()]]);
+    } catch (error) {
+      return new Map([["ok", false], ["error", error.message]]);
+    }
+  };
+
+  const compressHook = (name, hook, line) => {
+    if (!controls?.[hook]) throw new RuntimeError(`${name}() needs a host with compression: run node bin/moss.js yourfile.moss`, line);
+    return controls[hook];
+  };
+
+  define("inflate", 1, (args, line) => asBytesResult2(() =>
+    compressHook("inflate", "inflate", line)(bytesOf(args[0], line, "inflate()"))));
+
+  define("deflate", 1, (args, line) => asBytesResult2(() =>
+    compressHook("deflate", "deflate", line)(bytesOf(args[0], line, "deflate()"))));
+
+  define("deflate_raw", 1, (args, line) => asBytesResult2(() =>
+    compressHook("deflate_raw", "deflateRaw", line)(bytesOf(args[0], line, "deflate_raw()"))));
+
   define("read_bytes", 1, (args, line) => asFileResult(() =>
     fileHook("read_bytes", "readBytes", line)(filePath("read_bytes", args[0], line))));
 
@@ -611,7 +633,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, argv: options.argv || [] });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, inflate: options.inflate || null, deflate: options.deflate || null, deflateRaw: options.deflateRaw || null, argv: options.argv || [] });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;
