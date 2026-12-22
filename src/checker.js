@@ -32,6 +32,7 @@ const BUILTIN_TYPES = new Map([
   ["error_of", "fn(result<any>) -> any"],
   ["parse_number", "fn(any) -> result<number>"],
   ["sleep", "fn(number) -> nil"],
+  ["read_file", "fn(string) -> string"], ["args", "fn() -> list<string>"],
   ["http_get", "fn(string, any) -> result<map<any>>"],
   ["http_post", "fn(string, any, any) -> result<map<any>>"],
   ["parse_json", "fn(any) -> result<any>"],
@@ -39,6 +40,17 @@ const BUILTIN_TYPES = new Map([
   ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
   ["test", "fn(string, fn() -> any) -> nil"], ["assert_equal", "fn(any, any) -> nil"],
   ["assert_true", "fn(boolean) -> nil"],
+  ["bytes_from_codes", "fn(list<number>) -> bytes"],
+  ["bytes_codes", "fn(bytes) -> list<number>"],
+  ["bytes_len", "fn(bytes) -> number"],
+  ["bytes_slice", "fn(bytes, number, number) -> bytes"],
+  ["bytes_join", "fn(list<any>) -> bytes"],
+  ["bytes_from_text", "fn(string) -> bytes"],
+  ["bytes_text", "fn(bytes) -> result<string>"],
+  ["base64_encode", "fn(bytes) -> string"],
+  ["base64_decode", "fn(string) -> result<bytes>"],
+  ["http_get_bytes", "fn(string, any) -> result<map<any>>"],
+  ["http_post_bytes", "fn(string, any, bytes) -> result<map<any>>"],
 ]);
 
 class Scope {

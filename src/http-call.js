@@ -25,10 +25,12 @@ const send = (options) =>
     if (options.headers && typeof options.headers === "object") {
       for (const [key, value] of Object.entries(options.headers)) headers[String(key)] = String(value);
     }
-    const body = options.body === null || options.body === undefined ? null : String(options.body);
+    const body = options.bodyBytes !== null && options.bodyBytes !== undefined
+      ? Buffer.from(String(options.bodyBytes), "base64")
+      : options.body === null || options.body === undefined ? null : String(options.body);
     if (body !== null) {
       if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/x-www-form-urlencoded";
-      headers["content-length"] = Buffer.byteLength(body);
+      headers["content-length"] = body.length;
     }
     const open = target.protocol === "https:" ? httpsRequest : httpRequest;
     const timeout = options.timeout ?? defaultTimeout;
@@ -45,7 +47,9 @@ const send = (options) =>
         for (const [key, value] of Object.entries(response.headers)) {
           received[key] = Array.isArray(value) ? value.join(", ") : String(value);
         }
-        finish(resolve, { status: response.statusCode, body: Buffer.concat(chunks).toString("utf8"), headers: received });
+        const raw = Buffer.concat(chunks);
+        const body = options.binary ? raw.toString("base64") : raw.toString("utf8");
+        finish(resolve, { status: response.statusCode, body, headers: received });
       });
     });
     const timer = setTimeout(() => {

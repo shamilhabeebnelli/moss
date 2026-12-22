@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+**Bytes**
+
+- A `bytes` value carries arbitrary octets, one to one, which a string cannot: `bytes_from_codes`,
+  `bytes_codes`, `bytes_len`, `bytes_slice`, `bytes_join`, `bytes_from_text`, `bytes_text`,
+  `base64_encode` and `base64_decode`. `len` and `slice` accept bytes too, `==` compares them by
+  octet, and `json_stringify` refuses them rather than pretending.
+- `http_get_bytes` and `http_post_bytes` move bytes over HTTP in both directions without decoding them
+  as text, so a binary download or upload survives intact.
+- `examples/zip_bytes.moss` builds a real ZIP in moss with correct CRC32 values, and the tests open
+  the result with Python's `zipfile`.
+- The Rust engine does not have bytes yet; a program that uses them runs on the JavaScript engine.
+
 ## 1.1.0
 
 First tagged release.

@@ -552,6 +552,31 @@ curl -s "localhost:8260/note?id=1"
 
 `test/service.test.js` starts it and checks every route, including the two 400s and the 404.
 
+## Bytes
+
+A `bytes` value is octets, one to one, and it is the only thing in the language that can hold binary
+data. Text is a string, and a string that has been through UTF-8 cannot carry `0xFF` on its own, which
+is why an uploaded PDF used to arrive corrupted and why a ZIP could not be written at all.
+
+```moss
+let header = bytes_from_codes([80, 75, 3, 4]);
+print bytes_len(header);
+print bytes_codes(header);
+print base64_encode(header);
+let answer = http_post_bytes("https://example.com/upload", {"content-type": "application/zip"}, header);
+print unwrap(answer).status;
+print bytes_codes(unwrap(answer).body);
+```
+
+`examples/zip_bytes.moss` builds a real ZIP in moss, with a correct CRC32 per entry, and posts it with
+`http_post_bytes`; `test/bytes.test.js` opens what comes back with Python's `zipfile` and checks the
+contents. What bytes can do: hold any octet, slice, join, compare, count, convert to and from UTF-8 text,
+base64 encode and decode, and travel over HTTP in both directions without being decoded as text. What
+they cannot do: `json_stringify` refuses them, because JSON has no bytes and a base64 string inside JSON
+is a decision the program should make itself; there is no streaming read or write of a bytes value to a
+file; and the Rust engine does not have bytes yet, so a program that uses them runs on the JavaScript
+engine only.
+
 ## The specification
 
 `SPEC.md` is the language reference: the tokens, the grammar with its precedence table, the values and
