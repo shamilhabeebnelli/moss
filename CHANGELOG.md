@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Programs**
+
+- `run(args, timeout_ms)` starts another program and gives `result<map<any>>` with `status`, `timed_out`,
+  and `stdout` and `stderr` as bytes. A non-zero exit is data, not an error, and so is a program that
+  runs past its time limit: `status` is `-1` and `timed_out` is `true`. A program that is not there is an
+  error value. The work is the host's `spawnSync`, so the Rust engine has no `run` yet.
+
 **Tests run with the same host as a program**
 
 - `moss test` gives every test case the file and compression hooks a normal run has, so a case can

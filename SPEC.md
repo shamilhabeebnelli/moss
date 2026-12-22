@@ -248,6 +248,13 @@ Compression, all returning results:
 - `deflate(bytes)` gives `result<bytes>` with a zlib wrapper, and `deflate_raw(bytes)` gives a raw
   deflate stream, which is what a ZIP entry holds.
 
+Other programs:
+
+- `run(args, timeout_ms)` starts the program named in `args` with the rest of the list as its arguments,
+  and gives `result<map<any>>` with `status`, `timed_out`, and `stdout` and `stderr` as bytes. A non-zero
+  exit is data, not an error, and so is a program that runs past its limit: `status` is `-1` and
+  `timed_out` is `true`. A program that is not there is an error value, read with `error_of`.
+
 `lib/telegram.moss` is a working Telegram client built on those three, and `examples/telegram_bot.moss`
 is a bot built on that.
 

@@ -1,4 +1,5 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 
 export function fileHost(argv = []) {
@@ -9,6 +10,21 @@ export function fileHost(argv = []) {
     readBytes: (path) => new Uint8Array(readFileSync(path)),
     writeBytes: (path, data) => writeFileSync(path, data),
     appendBytes: (path, data) => appendFileSync(path, data),
+    runProgram: (args, timeoutMs) => {
+      const answer = spawnSync(args[0], args.slice(1), {
+        timeout: timeoutMs,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (answer.error && answer.error.code === "ENOENT") throw new Error(`there is no program at ${args[0]}`);
+      const timedOut = answer.error !== undefined && answer.error.code === "ETIMEDOUT";
+      return {
+        status: timedOut || answer.status === null ? -1 : answer.status,
+        timedOut,
+        stdout: new Uint8Array(answer.stdout || []),
+        stderr: new Uint8Array(answer.stderr || []),
+      };
+    },
     inflate: (data) => {
       try {
         return new Uint8Array(inflateSync(data));

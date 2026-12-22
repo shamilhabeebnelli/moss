@@ -42,6 +42,7 @@ const BUILTIN_TYPES = new Map([
   ["http_post", "fn(string, any, any) -> result<map<any>>"],
   ["parse_json", "fn(any) -> result<any>"],
   ["env", "fn(string) -> any"],
+  ["run", "fn(list<string>, number) -> result<map<any>>"],
   ["gc", "fn() -> number"], ["heap_stats", "fn() -> map<number>"],
   ["test", "fn(string, fn() -> any) -> nil"], ["assert_equal", "fn(any, any) -> nil"],
   ["assert_true", "fn(boolean) -> nil"],
