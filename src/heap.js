@@ -5,20 +5,6 @@ const isClosure = (value) => value !== null && typeof value === "object" && valu
 
 export const isTrackable = (value) => isList(value) || isMap(value) || isEnvironment(value) || isClosure(value);
 
-const children = (value) => {
-  if (isList(value)) return value;
-  if (isMap(value)) {
-    const items = [];
-    for (const [key, item] of value) {
-      items.push(key, item);
-    }
-    return items;
-  }
-  if (isEnvironment(value)) return [value.parent, ...value.vars.values()];
-  if (isClosure(value)) return [value.closure];
-  return [];
-};
-
 const release = (value) => {
   if (isList(value)) {
     value.length = 0;
@@ -83,7 +69,19 @@ export class Heap {
     for (const value of this.pinned) visit(value);
     while (pending.length) {
       const value = pending.pop();
-      for (const child of children(value)) visit(child);
+      if (isList(value)) {
+        for (const item of value) visit(item);
+      } else if (isMap(value)) {
+        for (const [key, item] of value) {
+          visit(key);
+          visit(item);
+        }
+      } else if (isEnvironment(value)) {
+        visit(value.parent);
+        for (const item of value.vars.values()) visit(item);
+      } else {
+        visit(value.closure);
+      }
     }
     return marked;
   }
