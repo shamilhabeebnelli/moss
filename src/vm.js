@@ -775,7 +775,8 @@ export function run(bytecode, options = {}) {
         break;
       }
       case "CALL": {
-        const args = stack.splice(stack.length - operand, operand);
+        const args = new Array(operand);
+        for (let i = operand - 1; i >= 0; i -= 1) args[i] = stack.pop();
         const callee = pop();
         if (!isFunction(callee)) throw new RuntimeError(`cannot call a ${typeName(callee)}`, line);
         if (callee.builtin) {
@@ -787,7 +788,7 @@ export function run(bytecode, options = {}) {
         }
         frames.push({ code, lines, constants, pointer, environment });
         const scope = new Environment(callee.closure || globals);
-        callee.params.forEach((param, index) => scope.define(param, args[index]));
+        for (let i = 0; i < args.length; i += 1) scope.define(callee.params[i], args[i]);
         environment = scope;
         code = callee.code;
         lines = callee.lines;

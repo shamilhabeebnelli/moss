@@ -23,6 +23,7 @@ const programs = [
   ["maps", 'let m = {name: "moss", version: 1}; m.version = m.version + 1; print(m.name); print(m.version); print(keys(m));', "moss\n2\n[name, version]"],
   ["strings split join", 'let parts = split("a,b,c", ","); print(len(parts)); print(join(parts, "-"));', "3\na-b-c"],
   ["nested calls", "fn square(n) { return n * n; } fn sumSquares(a, b) { return square(a) + square(b); } print(sumSquares(3, 4));", "25"],
+  ["argument order", 'fn digit() -> number { return 3; } fn digits(a: number, b: number, c: number) -> number { return a * 100 + b * 10 + c; } print(1000 + digits(1, digits(0, 0, 2), digit())); print(join(["left", "right"], ":"));', "1123\nleft:right"],
   ["break and continue", "let total = 0; for (i in 0..10) { if (i == 5) { break; } if (i % 2 == 0) { continue; } total = total + i; } print(total);", "4"],
   ["nil and type", 'print(type(nil)); print(type(1)); print(type("s")); print(type([1])); print(type({a: 1}));', "nil\nnumber\nstring\nlist\nmap"],
   ["shadowing", "let x = 1; { let x = 2; print(x); } print(x);", "2\n1"],
