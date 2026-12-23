@@ -44,9 +44,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: build the rust engine
         run: cargo build --release --manifest-path rust/Cargo.toml
+      - name: unit tests for the rust engine
+        run: cargo test --release --manifest-path rust/Cargo.toml
       - name: build the rust engine for the browser
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --release --target wasm32-unknown-unknown --manifest-path rust/Cargo.toml --lib
       - name: both engines agree
         run: node --test test/rust.test.js
+      - name: the bytecode the compiler writes runs on the rust engine
+        run: node --test test/bytecode.test.js

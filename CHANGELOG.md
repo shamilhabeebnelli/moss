@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**One compiler, two machines**
+
+- `moss bytecode file.moss` writes the compiled program as JSON: the instructions, the line each one came
+  from, and the constant table, with every function in it as its own name, arity, parameters, code and
+  lines. It is the same bytecode the JavaScript machine runs, written down instead of run.
+- `moss-rs --bytecode program.json` runs that JSON on the Rust engine. The engine reads the JSON with a
+  reader of its own, keeps the stack machine, environments, closures, scopes and result unwrapping the
+  JavaScript machine has, and gives back the same output. `moss-rs` still runs a `.moss` file directly
+  when it is handed one.
+- The two engines are compared on the benchmark and example corpus: every program is compiled once,
+  the same JSON goes to both machines, and the output has to match line for line.
+- Rust unit tests cover the JSON reader, the bytecode reader and the machine, and the `rust` CI job runs
+  them before it compares the engines.
+
 **Programs**
 
 - `run(args, timeout_ms)` starts another program and gives `result<map<any>>` with `status`, `timed_out`,
