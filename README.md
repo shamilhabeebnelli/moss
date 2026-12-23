@@ -15,7 +15,10 @@ instructions, the line of each instruction and the constant table, with each fun
 code, parameters and arity - and `moss-rs --bytecode program.json` runs that JSON with no source file and
 no parser of its own. The Rust bytecode engine and the JavaScript machine share the compiler, so a program
 means the same thing on both: the test suite compiles every benchmark and example, runs the same JSON on
-both engines and compares the output line by line.
+both engines and compares the output line by line. What the Rust engine does not have is a host: `http`,
+files, bytes, compression, `run` and `serve` are the JavaScript machine's, and asking for one on the Rust
+engine gives a clear error naming it. The language and its compiler are the same on both engines; the host
+around them is not, so this is not yet a moss with no JavaScript anywhere.
 
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
