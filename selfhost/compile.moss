@@ -1,0 +1,54 @@
+import "./parser.moss" as parser;
+import "./checker.moss" as checker;
+import "./compiler.moss" as compiler;
+import "./modules.moss" as modules;
+
+fn any_map_type() {
+  return { type: "Type", name: "map", args: [{ type: "Type", name: "any", args: [], line: 0 }], line: 0 };
+}
+
+fn check_graph(graph) {
+  let members = modules.check_member_access(graph);
+  if (is_err(members)) {
+    return error_of(members);
+  }
+  for (owner in graph.order) {
+    let body = [];
+    for (imported in owner.imports) {
+      push(body, { type: "Let", name: imported.alias, annotation: any_map_type(), value: { type: "Map", entries: [], line: 0 }, line: 0 });
+    }
+    for (statement in owner.body) {
+      push(body, statement);
+    }
+    let sound = checker.check({ type: "Program", body: body });
+    if (is_err(sound)) {
+      return error_of(sound);
+    }
+  }
+  return nil;
+}
+
+let files = args();
+
+if (len(files) == 0) {
+  print "usage: moss selfhost/compile.moss <file.moss>...";
+} else {
+  for (file in files) {
+    let graph = modules.load(file);
+    if (is_err(graph)) {
+      print json_stringify({ file: file, error: error_of(graph) });
+    } else {
+      let failure = check_graph(unwrap(graph));
+      if (failure != nil) {
+        print json_stringify({ file: file, error: failure });
+      } else {
+        let bytecode = compiler.compile_graph(unwrap(graph));
+        if (is_err(bytecode)) {
+          print json_stringify({ file: file, error: error_of(bytecode) });
+        } else {
+          print json_stringify({ file: file, bytecode: unwrap(bytecode) });
+        }
+      }
+    }
+  }
+}

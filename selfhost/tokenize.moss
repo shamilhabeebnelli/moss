@@ -1,0 +1,21 @@
+import "./lexer.moss" as lexer;
+
+let files = args();
+
+if (len(files) == 0) {
+  print "usage: moss selfhost/tokenize.moss <file.moss>...";
+} else {
+  for (file in files) {
+    let source = read_file(file);
+    if (is_err(source)) {
+      print json_stringify({ file: file, error: error_of(source) });
+      continue;
+    }
+    let tokens = lexer.tokenize(unwrap(source));
+    if (is_err(tokens)) {
+      print json_stringify({ file: file, error: error_of(tokens) });
+    } else {
+      print json_stringify({ file: file, tokens: unwrap(tokens) });
+    }
+  }
+}

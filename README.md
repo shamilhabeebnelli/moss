@@ -10,6 +10,22 @@ Two engines, one language. `src/` is the reference implementation and the one wi
 `rust/` is a Rust engine that runs the same programs and prints the same output, and it is the fast one.
 A test runs both and refuses to pass unless they agree.
 
+moss compiles itself on both machines. The compiler in `selfhost/` is written in moss: `selfhost/compile.moss`
+reads a program with `read_file`, checks it and writes the bytecode out as JSON. Run that program on the
+JavaScript machine, feed its output back to itself, and the third generation is byte-identical to the
+second; the test suite proves it, and `test/selfhost-rust.test.js` proves the same thing through the Rust
+engine's binary, which needs no JavaScript at all to run it.
+
+The compiler's output is data. `moss bytecode file.moss` writes the whole program as JSON - the
+instructions, the line of each instruction and the constant table, with each function in it as its own
+code, parameters and arity - and `moss-rs --bytecode program.json` runs that JSON with no source file and
+no parser of its own. The Rust bytecode engine and the JavaScript machine share the compiler, so a program
+means the same thing on both: the test suite compiles every benchmark and example, runs the same JSON on
+both engines and compares the output line by line. What the Rust engine does not have is a host: `http`,
+files, bytes, compression, `run` and `serve` are the JavaScript machine's, and asking for one on the Rust
+engine gives a clear error naming it. The language and its compiler are the same on both engines; the host
+around them is not, so this is not yet a moss with no JavaScript anywhere.
+
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
 
@@ -479,6 +495,18 @@ moss trace --profile --top 5 examples/fizzbuzz.moss
 `moss check` compiles a program and stops, without running it, so types, names and modules are all
 checked and the answer is a line saying it is clean or the error with its line number. That is the
 command to put in front of a commit.
+
+`moss bytecode` writes the compiled program as JSON instead of running it, so it can be carried to
+another machine and run there:
+
+```
+moss bytecode examples/fizzbuzz.moss > fizzbuzz.json
+rust/target/release/moss-rs --bytecode fizzbuzz.json
+```
+
+The JSON holds `code`, `lines` and `constants`; a function constant is its own `name`, `arity`, `params`,
+`code` and `lines`. `moss-rs --bytecode` reads that and runs it on the Rust machine, which also runs a
+source file directly when it is given one.
 
 ## Tests
 

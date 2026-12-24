@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, statSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import { fileHost } from "../src/host.js";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -22,6 +22,18 @@ import { CheckError } from "../src/checker.js";
 import { CompileError } from "../src/compiler.js";
 import { RuntimeError } from "../src/vm.js";
 import { LexError } from "../src/lexer.js";
+
+const encodeBytecode = (bytecode) => {
+  const encodeConstant = (value) => {
+    if (value && typeof value === "object" && Array.isArray(value.code)) {
+      return JSON.stringify({ name: value.name, arity: value.arity, params: value.params,
+                              code: value.code, lines: value.lines });
+    }
+    return JSON.stringify(value);
+  };
+  const constants = bytecode.constants.map(encodeConstant).join(",");
+  return `{"code":${JSON.stringify(bytecode.code)},"constants":[${constants}],"lines":${JSON.stringify(bytecode.lines)}}`;
+};
 
 const report = (error) => {
   if (error instanceof LexError || error instanceof ParseError || error instanceof CheckError
@@ -47,7 +59,7 @@ const args = process.argv.slice(2);
 const serve = args.includes("--serve");
 const workersFlag = args.find((arg) => arg.startsWith("--workers="));
 const workers = workersFlag ? workersFlag.split("=")[1] : args.includes("--workers") ? args[args.indexOf("--workers") + 1] : null;
-const command = ["get", "init", "fmt", "check", "test", "trace", "lint"].includes(args[0]) ? args[0] : null;
+const command = ["get", "init", "fmt", "check", "test", "trace", "lint", "bytecode"].includes(args[0]) ? args[0] : null;
 const workersAt = args.indexOf("--workers");
 const fileAt = args.findIndex((arg, index) => !arg.startsWith("--") && arg !== command && (workersAt < 0 || index !== workersAt + 1));
 const file = args[fileAt];
@@ -168,6 +180,23 @@ if (command === "check") {
     const bytecode = compileModules(loadModules(target));
     for (const warning of bytecode.warnings || []) console.error(`moss: warning: ${warning}`);
     console.log(`moss: ${target} checks clean`);
+    process.exit(0);
+  } catch (error) {
+    report(error);
+    process.exit(1);
+  }
+}
+
+if (command === "bytecode") {
+  const target = args.slice(1).find((arg) => !arg.startsWith("--"));
+  if (!target) {
+    console.error("moss: usage: moss bytecode <file.moss>");
+    process.exit(2);
+  }
+  try {
+    const bytecode = compileModules(loadModules(target));
+    for (const warning of bytecode.warnings || []) console.error(`moss: warning: ${warning}`);
+    process.stdout.write(`${encodeBytecode(bytecode)}\n`);
     process.exit(0);
   } catch (error) {
     report(error);

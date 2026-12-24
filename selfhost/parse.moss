@@ -1,0 +1,21 @@
+import "./parser.moss" as parser;
+
+let files = args();
+
+if (len(files) == 0) {
+  print "usage: moss selfhost/parse.moss <file.moss>...";
+} else {
+  for (file in files) {
+    let source = read_file(file);
+    if (is_err(source)) {
+      print json_stringify({ file: file, error: error_of(source) });
+      continue;
+    }
+    let tree = parser.parse(unwrap(source));
+    if (is_err(tree)) {
+      print json_stringify({ file: file, error: error_of(tree) });
+    } else {
+      print json_stringify({ file: file, ast: unwrap(tree) });
+    }
+  }
+}

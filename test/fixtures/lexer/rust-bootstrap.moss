@@ -1,0 +1,7 @@
+import "../../../selfhost/lexer.moss" as lexer;
+
+let tokens = unwrap(lexer.tokenize("let value = .5;\nprint value + 2;\n// tail"));
+
+for (token in tokens) {
+  print token.type + "|" + str(token.value) + "|" + str(token.line) + "|" + str(token.column);
+}

@@ -1,0 +1,249 @@
+module modules;
+import "./parser.moss" as parser;
+
+fn at_line(line) {
+  if (line == nil or line == 0) {
+    return "";
+  }
+  return " at line " + str(line);
+}
+
+fn split_path(path) {
+  return split(path, "/");
+}
+
+fn normalize_path(path) {
+  let absolute = starts_with(path, "/");
+  let parts = split_path(path);
+  let kept = [];
+  for (part in parts) {
+    if (part == "" or part == ".") {
+      continue;
+    }
+    if (part == "..") {
+      if (len(kept) > 0 and kept[len(kept) - 1] != "..") {
+        pop(kept);
+      } else if (!absolute) {
+        push(kept, "..");
+      }
+      continue;
+    }
+    push(kept, part);
+  }
+  let joined = join(kept, "/");
+  if (absolute) {
+    return "/" + joined;
+  }
+  if (joined == "") {
+    return ".";
+  }
+  return joined;
+}
+
+fn starts_with(text, prefix) {
+  if (len(text) < len(prefix)) {
+    return false;
+  }
+  return slice(text, 0, len(prefix)) == prefix;
+}
+
+fn dirname(path) {
+  let index = len(path) - 1;
+  while (index >= 0) {
+    if (path[index] == "/") {
+      if (index == 0) {
+        return "/";
+      }
+      return slice(path, 0, index);
+    }
+    index = index - 1;
+  }
+  return ".";
+}
+
+fn basename(path) {
+  let index = len(path) - 1;
+  while (index >= 0) {
+    if (path[index] == "/") {
+      return slice(path, index + 1, len(path));
+    }
+    index = index - 1;
+  }
+  return path;
+}
+
+fn resolve_path(directory, path) {
+  if (starts_with(path, "/")) {
+    return normalize_path(path);
+  }
+  return normalize_path(directory + "/" + path);
+}
+
+fn module_name(path) {
+  let name = basename(path);
+  if (len(name) > 5 and slice(name, len(name) - 5, len(name)) == ".moss") {
+    return slice(name, 0, len(name) - 5);
+  }
+  return name;
+}
+
+fn declared_name(path, program) {
+  for (statement in program.body) {
+    if (statement.type == "Module") {
+      return statement.name;
+    }
+  }
+  return module_name(path);
+}
+
+fn declaration_of(statement) {
+  if (statement.type == "Export") {
+    return statement.declaration;
+  }
+  return statement;
+}
+
+fn new_graph() {
+  return { order: [], by_path: {}, by_name: {}, used: {}, visiting: {} };
+}
+
+fn absorb(graph, owner, unit, directory, from_path) -> result<any> {
+  for (statement in unit.body) {
+    if (statement.type == "Module") {
+      continue;
+    }
+    if (statement.type == "Use") {
+      inline_file(graph, owner, resolve_path(directory, statement.path), statement.line)?;
+      continue;
+    }
+    if (statement.type == "Import") {
+      if (starts_with(statement.path, "pkg:")) {
+        return err("cannot load a package import yet: " + statement.path + at_line(statement.line));
+      }
+      let dependency = load_file(graph, resolve_path(directory, statement.path), from_path, statement.line)?;
+      let alias = statement.alias;
+      if (alias == nil) {
+        alias = dependency.name;
+      }
+      push(owner.imports, { alias: alias, target: dependency });
+      continue;
+    }
+    let declaration = declaration_of(statement);
+    if (statement.type == "Export") {
+      if (declaration.type == "Function") {
+        owner.exports[declaration.name] = { kind: "fn", arity: len(declaration.params) };
+      } else {
+        owner.exports[declaration.name] = { kind: "let" };
+      }
+    }
+    push(owner.body, declaration);
+  }
+  return ok(nil);
+}
+
+fn read_source(path) -> result<string> {
+  let source = read_file(path);
+  if (is_err(source)) {
+    return err("cannot read " + path + ": " + error_of(source));
+  }
+  return source;
+}
+
+fn inline_file(graph, owner, path, line) -> result<any> {
+  let target = normalize_path(path);
+  if (has(graph.used, target)) {
+    return ok(nil);
+  }
+  graph.used[target] = true;
+  let tree = parser.parse(read_source(target)?)?;
+  return absorb(graph, owner, tree, dirname(target), target);
+}
+
+fn load_file(graph, path, from, line) -> result<any> {
+  let absolute = normalize_path(path);
+  if (graph.visiting[absolute] == true) {
+    return err("circular import of " + absolute + at_line(line));
+  }
+  if (has(graph.by_path, absolute)) {
+    return ok(graph.by_path[absolute]);
+  }
+  graph.visiting[absolute] = true;
+  let tree = parser.parse(read_source(absolute)?)?;
+  let name = declared_name(absolute, tree);
+  if (has(graph.by_name, name)) {
+    return err("two modules are both called " + name + at_line(line));
+  }
+  let owner = { name: name, path: absolute, body: [], exports: {}, imports: [] };
+  graph.by_name[name] = owner;
+  graph.by_path[absolute] = owner;
+  graph.used[absolute] = true;
+  absorb(graph, owner, tree, dirname(absolute), absolute)?;
+  graph.visiting[absolute] = false;
+  push(graph.order, owner);
+  return ok(owner);
+}
+
+export fn load(entry) -> result<any> {
+  let graph = new_graph();
+  let owner = load_file(graph, entry, nil, 0)?;
+  return ok({ entry: owner, order: graph.order, modules: graph.by_name });
+}
+
+export fn check_imports(graph) -> result<any> {
+  for (owner in graph.order) {
+    for (imported in owner.imports) {
+      if (len(keys(imported.target.exports)) == 0) {
+        return err("module " + imported.target.name + " exports nothing, so " + imported.alias + " would be empty");
+      }
+    }
+  }
+  return ok(nil);
+}
+
+fn walk_members(node, aliases) -> result<any> {
+  if (node == nil) {
+    return ok(nil);
+  }
+  let kind = type(node);
+  if (kind == "list") {
+    for (item in node) {
+      walk_members(item, aliases)?;
+    }
+    return ok(nil);
+  }
+  if (kind != "map") {
+    return ok(nil);
+  }
+  if (node.type == "Member" and node.object.type == "Name") {
+    let owner = node.object.name;
+    if (has(aliases, owner)) {
+      let target = aliases[owner];
+      if (!has(target.exports, node.name)) {
+        return err(target.name + " has no export called " + node.name + at_line(node.line));
+      }
+    }
+  }
+  for (key in keys(node)) {
+    if (key == "type" or key == "line") {
+      continue;
+    }
+    walk_members(node[key], aliases)?;
+  }
+  return ok(nil);
+}
+
+export fn check_member_access(graph) -> result<any> {
+  for (owner in graph.order) {
+    if (len(owner.imports) == 0) {
+      continue;
+    }
+    let aliases = {};
+    for (imported in owner.imports) {
+      aliases[imported.alias] = imported.target;
+    }
+    for (statement in owner.body) {
+      walk_members(statement, aliases)?;
+    }
+  }
+  return ok(nil);
+}
