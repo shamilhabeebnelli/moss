@@ -45,7 +45,6 @@ export class Heap {
       this.allocated += 1;
       this.count += 1;
       this.live = this.count;
-    this.threshold = Math.max(this.minimumThreshold, this.live * 2);
     }
     return value;
   }
@@ -100,6 +99,7 @@ export class Heap {
     this.collections += 1;
     this.count = this.objects.size;
     this.live = this.count;
+    this.threshold = Math.max(this.minimumThreshold, Math.min(this.live * 2, 100000));
     return { live: this.objects.size, freed, collections: this.collections, allocated: this.allocated };
   }
 
