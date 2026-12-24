@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSource } from "../src/moss.js";
@@ -12,6 +12,17 @@ const host = {
   readBytes: (path) => new Uint8Array(readFileSync(path)),
   writeBytes: (path, data) => writeFileSync(path, data),
   appendBytes: (path, data) => appendFileSync(path, data),
+  listDir: (path) => readdirSync(path).sort(),
+  makeDir: (path) => {
+    mkdirSync(path, { recursive: true });
+  },
+  removeFile: (path) => {
+    rmSync(path, { force: true });
+  },
+  renameFile: (from, to) => {
+    renameSync(from, to);
+  },
+  fileSize: (path) => statSync(path).size,
 };
 
 const run = (source) => runSource(source, host);
@@ -111,4 +122,29 @@ test("the checker knows a read gives a result and a write wants text or bytes", 
   assert.throws(() => run('write_file("/tmp/x", bytes_from_codes([1]));'), /argument 2 of write_file wants string and is given bytes/);
   assert.throws(() => run('write_bytes("/tmp/x", "text");'), /argument 2 of write_bytes wants bytes and is given string/);
   assert.throws(() => run("read_file(12);"), /argument 1 of read_file wants string and is given number/);
+});
+
+test("a directory is made, listed, renamed in and emptied, and a missing file says why", () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-dirs-"));
+  try {
+    const nested = join(dir, "one", "two");
+    const first = join(nested, "first.txt");
+    const second = join(nested, "second.txt");
+    const source = `
+print is_ok(make_dir("${nested}"));
+print is_ok(write_file("${first}", "hello"));
+print unwrap(file_size("${first}"));
+print unwrap(list_dir("${nested}"));
+print is_ok(rename_file("${first}", "${second}"));
+print unwrap(list_dir("${nested}"));
+print is_ok(remove_file("${second}"));
+print unwrap(list_dir("${nested}"));
+print is_ok(remove_file("${second}"));
+print is_err(file_size("${second}"));
+print is_err(list_dir("${join(dir, "missing")}"));
+`;
+    assert.equal(run(source), "true\ntrue\n5\n[first.txt]\ntrue\n[second.txt]\ntrue\n[]\ntrue\ntrue\ntrue");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -362,6 +362,27 @@ export function createBuiltins(output, host = null, controls = null) {
     return null;
   }));
 
+  define("list_dir", 1, (args, line) => asFileResult(() =>
+    fileHook("list_dir", "listDir", line)(filePath("list_dir", args[0], line))));
+
+  define("make_dir", 1, (args, line) => asFileResult(() => {
+    fileHook("make_dir", "makeDir", line)(filePath("make_dir", args[0], line));
+    return null;
+  }));
+
+  define("remove_file", 1, (args, line) => asFileResult(() => {
+    fileHook("remove_file", "removeFile", line)(filePath("remove_file", args[0], line));
+    return null;
+  }));
+
+  define("rename_file", 2, (args, line) => asFileResult(() => {
+    fileHook("rename_file", "renameFile", line)(filePath("rename_file", args[0], line), filePath("rename_file", args[1], line));
+    return null;
+  }));
+
+  define("file_size", 1, (args, line) => asFileResult(() =>
+    fileHook("file_size", "fileSize", line)(filePath("file_size", args[0], line))));
+
   define("args", 0, () => [...(controls?.argv || [])]);
 
   define("run", 2, (args, line) => {
@@ -653,7 +674,7 @@ export function run(bytecode, options = {}) {
     for (const frame of frames) out.push(frame.environment, frame.constants);
     return out;
   };
-  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, inflate: options.inflate || null, deflate: options.deflate || null, deflateRaw: options.deflateRaw || null, runProgram: options.runProgram || null, argv: options.argv || [] });
+  const builtins = createBuiltins(output, options.host || null, { heap, roots, http: options.http || null, env: options.env || null, tests: options.tests || null, readFile: options.readFile || null, writeFile: options.writeFile || null, appendFile: options.appendFile || null, readBytes: options.readBytes || null, writeBytes: options.writeBytes || null, appendBytes: options.appendBytes || null, inflate: options.inflate || null, deflate: options.deflate || null, deflateRaw: options.deflateRaw || null, runProgram: options.runProgram || null, listDir: options.listDir || null, makeDir: options.makeDir || null, removeFile: options.removeFile || null, renameFile: options.renameFile || null, fileSize: options.fileSize || null, argv: options.argv || [] });
   for (const [name, fn] of builtins) globals.define(name, fn);
 
   let pointer = 0;

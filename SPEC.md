@@ -238,6 +238,11 @@ Files, all returning results and none of them throwing:
 - `write_file(path, text)` and `append_file(path, text)` give `result<nil>`.
 - `read_bytes(path)` gives `result<bytes>`; `write_bytes(path, bytes)` and `append_bytes(path, bytes)`
   give `result<nil>`.
+- `list_dir(path)` gives `result<list<string>>` with the names in the directory, sorted.
+- `make_dir(path)` gives `result<nil>` and makes any parent the path needs.
+- `remove_file(path)` gives `result<nil>`; a file that is not there is not an error.
+- `rename_file(from, to)` gives `result<nil>` and fails when the source is gone.
+- `file_size(path)` gives `result<number>`.
 - A failure answers with the host's own message, such as `ENOENT: no such file or directory`, through
   `error_of`.
 

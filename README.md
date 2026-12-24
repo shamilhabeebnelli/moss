@@ -629,6 +629,15 @@ print count;
 | `read_bytes(path)` | `result<bytes>`, the file as octets |
 | `write_bytes(path, bytes)` | `result<nil>` |
 | `append_bytes(path, bytes)` | `result<nil>` |
+| `list_dir(path)` | `result<list<string>>`, the names in a directory, sorted |
+| `make_dir(path)` | `result<nil>`, the directory and any parent it needs |
+| `remove_file(path)` | `result<nil>`, and removing a file that is not there is not an error |
+| `rename_file(from, to)` | `result<nil>`, which is how two programs can agree on who owns a file |
+| `file_size(path)` | `result<number>`, the size in bytes |
+
+A directory is not a value, so `list_dir` gives names and the program joins them itself. `rename_file`
+is the one operation that can decide a race: two programs that both try to rename the same file to the
+same name cannot both win, which is enough to hand a job from one process to another without a lock.
 
 Text and bytes are separate on purpose: a PNG read as text is a corrupted PNG, and a bytes value cannot
 be printed or put in JSON, so the program says which one it means. A failed call answers with the host's

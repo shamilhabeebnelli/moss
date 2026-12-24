@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 
@@ -10,6 +10,17 @@ export function fileHost(argv = []) {
     readBytes: (path) => new Uint8Array(readFileSync(path)),
     writeBytes: (path, data) => writeFileSync(path, data),
     appendBytes: (path, data) => appendFileSync(path, data),
+    listDir: (path) => readdirSync(path).sort(),
+    makeDir: (path) => {
+      mkdirSync(path, { recursive: true });
+    },
+    removeFile: (path) => {
+      rmSync(path, { force: true });
+    },
+    renameFile: (from, to) => {
+      renameSync(from, to);
+    },
+    fileSize: (path) => statSync(path).size,
     runProgram: (args, timeoutMs) => {
       const answer = spawnSync(args[0], args.slice(1), {
         timeout: timeoutMs,
