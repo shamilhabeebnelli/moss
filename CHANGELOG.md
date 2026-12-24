@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Licence**
+
+- moss is MIT now, every file, in `LICENSE`, `package.json`, `rust/Cargo.toml`, the README and the
+  playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
+  GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
+
 **Programs**
 
 - `run(args, timeout_ms)` starts another program and gives `result<map<any>>` with `status`, `timed_out`,
