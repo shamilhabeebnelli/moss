@@ -30,7 +30,7 @@ const send = (options) =>
       : options.body === null || options.body === undefined ? null : String(options.body);
     if (body !== null) {
       if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/x-www-form-urlencoded";
-      headers["content-length"] = body.length;
+      headers["content-length"] = Buffer.byteLength(body);
     }
     const open = target.protocol === "https:" ? httpsRequest : httpRequest;
     const timeout = options.timeout ?? defaultTimeout;

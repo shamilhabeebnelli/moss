@@ -41,6 +41,14 @@ test("a missing page is still a successful call with a 404", () => {
   assert.equal(run(`print(unwrap(http_get("${BASE}/missing", nil)).status);`), "404");
 });
 
+test("a body with characters outside ascii is sent whole", () => {
+  const source = `
+let answer = http_post("${BASE}/echo", "clip · 4K × 30fps ✓", nil);
+print(unwrap(answer).body);
+`;
+  assert.equal(run(source), "you sent clip · 4K × 30fps ✓");
+});
+
 test("a post sends the body and reads the answer", () => {
   const source = `
 let answer = http_post("${BASE}/echo", "name=shamil", nil);
