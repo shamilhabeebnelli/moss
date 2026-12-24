@@ -39,7 +39,11 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        return match engine::run(program, 500_000_000) {
+        let rest = match args.iter().position(|argument| argument == "--") {
+            Some(at) => args[at + 1..].to_vec(),
+            None => Vec::new(),
+        };
+        return match engine::run_with_argv(program, 500_000_000, rest) {
             Ok(output) => {
                 for line in output {
                     println!("{line}");

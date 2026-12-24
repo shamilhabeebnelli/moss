@@ -1,0 +1,451 @@
+module compiler;
+
+fn new_state() {
+  return { code: [], lines: [], constants: [], scopes: [{ names: {}, parent: nil }], loops: [], hidden: 0, module_names: {} };
+}
+
+fn at_line(line) {
+  if (line == nil) {
+    return " at line 0";
+  }
+  return " at line " + str(line);
+}
+
+fn line_of(node) {
+  if (node == nil or node.line == nil) {
+    return 0;
+  }
+  return node.line;
+}
+
+fn emit(k, op, operand, line) {
+  push(k.code, [op, operand]);
+  push(k.lines, line);
+  return len(k.code) - 1;
+}
+
+fn patch(k, position, operand) {
+  k.code[position][1] = operand;
+  return k.code[position];
+}
+
+fn constant(k, value) {
+  push(k.constants, value);
+  return len(k.constants) - 1;
+}
+
+fn declare(k, name) {
+  let scope = k.scopes[len(k.scopes) - 1];
+  scope.names[name] = true;
+  return name;
+}
+
+fn enter_scope(k) {
+  let parent = k.scopes[len(k.scopes) - 1];
+  push(k.scopes, { names: {}, parent: parent });
+  emit(k, "ENTER_SCOPE", nil, 0);
+}
+
+fn exit_scope(k, line) {
+  pop(k.scopes);
+  emit(k, "EXIT_SCOPE", nil, line);
+}
+
+fn unwind(k, line) {
+  let loop = k.loops[len(k.loops) - 1];
+  let depth = len(k.scopes) - loop.depth;
+  for (count in 0..depth) {
+    emit(k, "EXIT_SCOPE", nil, line);
+  }
+}
+
+fn name_for(k, name) {
+  let index = len(k.scopes) - 1;
+  while (index >= 1) {
+    let scope = k.scopes[index];
+    if (has(scope.names, name)) {
+      return name;
+    }
+    index = index - 1;
+  }
+  if (has(k.module_names, name)) {
+    return k.module_names[name];
+  }
+  return name;
+}
+
+fn hidden_name(k, base) {
+  k.hidden = k.hidden + 1;
+  return "$" + base + str(k.hidden);
+}
+
+fn binary_ops() {
+  return { "+": "ADD", "-": "SUB", "*": "MUL", "/": "DIV", "%": "MOD", "==": "EQ", "!=": "NE", "<": "LT", "<=": "LE", ">": "GT", ">=": "GE", "and": "AND", "&&": "AND", "or": "OR", "||": "OR" };
+}
+
+fn compile_statement(k, node) -> result<any> {
+  if (node == nil) {
+    return ok(nil);
+  }
+  let kind = node.type;
+  if (kind == "Module") {
+    return ok(nil);
+  }
+  if (kind == "Export") {
+    return compile_statement(k, node.declaration);
+  }
+  if (kind == "Import") {
+    return err("cannot compile an import yet: linking is the JavaScript loader's job" + at_line(node.line));
+  }
+  if (kind == "Let") {
+    if (node.value != nil) {
+      compile_expression(k, node.value)?;
+    } else {
+      emit(k, "NIL", nil, node.line);
+    }
+    emit(k, "DEFINE", constant(k, name_for(k, node.name)), node.line);
+    declare(k, node.name);
+    return ok(nil);
+  }
+  if (kind == "Function") {
+    let form = compile_function(k, node, node.name)?;
+    emit(k, "CLOSURE", constant(k, form), node.line);
+    emit(k, "DEFINE", constant(k, name_for(k, node.name)), node.line);
+    declare(k, node.name);
+    return ok(nil);
+  }
+  if (kind == "Print") {
+    compile_expression(k, node.value)?;
+    emit(k, "PRINT", nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "Block") {
+    enter_scope(k);
+    for (inner in node.body) {
+      compile_statement(k, inner)?;
+    }
+    exit_scope(k, node.line);
+    return ok(nil);
+  }
+  if (kind == "If") {
+    compile_expression(k, node.test)?;
+    let jump_else = emit(k, "JUMP_IF_FALSE", nil, node.line);
+    compile_statement(k, node.consequent)?;
+    if (node.alternate != nil) {
+      let jump_end = emit(k, "JUMP", nil, node.line);
+      patch(k, jump_else, len(k.code));
+      compile_statement(k, node.alternate)?;
+      patch(k, jump_end, len(k.code));
+    } else {
+      patch(k, jump_else, len(k.code));
+    }
+    return ok(nil);
+  }
+  if (kind == "While") {
+    let start = len(k.code);
+    compile_expression(k, node.test)?;
+    let exit = emit(k, "JUMP_IF_FALSE", nil, node.line);
+    let loop = { start: start, exits: [], continues: [], depth: len(k.scopes) };
+    push(k.loops, loop);
+    compile_statement(k, node.body)?;
+    pop(k.loops);
+    for (jump in loop.continues) {
+      patch(k, jump, start);
+    }
+    emit(k, "JUMP", start, node.line);
+    patch(k, exit, len(k.code));
+    for (jump in loop.exits) {
+      patch(k, jump, len(k.code));
+    }
+    return ok(nil);
+  }
+  if (kind == "For") {
+    return compile_for(k, node);
+  }
+  if (kind == "Return") {
+    if (node.value != nil) {
+      compile_expression(k, node.value)?;
+    } else {
+      emit(k, "NIL", nil, node.line);
+    }
+    emit(k, "RETURN", nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "Break") {
+    if (len(k.loops) == 0) {
+      return err("break outside a loop" + at_line(node.line));
+    }
+    let loop = k.loops[len(k.loops) - 1];
+    unwind(k, node.line);
+    push(loop.exits, emit(k, "JUMP", nil, node.line));
+    return ok(nil);
+  }
+  if (kind == "Continue") {
+    if (len(k.loops) == 0) {
+      return err("continue outside a loop" + at_line(node.line));
+    }
+    let loop = k.loops[len(k.loops) - 1];
+    unwind(k, node.line);
+    push(loop.continues, emit(k, "JUMP", nil, node.line));
+    return ok(nil);
+  }
+  if (kind == "Expression") {
+    compile_expression(k, node.expression)?;
+    emit(k, "POP", nil, line_of(node));
+    return ok(nil);
+  }
+  return err("cannot compile " + kind + at_line(node.line));
+}
+
+fn compile_for(k, node) -> result<any> {
+  enter_scope(k);
+  let iterator_name = hidden_name(k, "range");
+  if (node.end != nil) {
+    compile_expression(k, node.iterable)?;
+    emit(k, "DEFINE", constant(k, iterator_name), node.line);
+    let limit_name = hidden_name(k, "limit");
+    compile_expression(k, node.end)?;
+    emit(k, "DEFINE", constant(k, limit_name), node.line);
+    let start = len(k.code);
+    emit(k, "GET", constant(k, iterator_name), node.line);
+    emit(k, "GET", constant(k, limit_name), node.line);
+    emit(k, "LT", nil, node.line);
+    let exit = emit(k, "JUMP_IF_FALSE", nil, node.line);
+    enter_scope(k);
+    emit(k, "GET", constant(k, iterator_name), node.line);
+    emit(k, "DEFINE", constant(k, node.name), node.line);
+    declare(k, node.name);
+    let loop = { start: start, exits: [], continues: [], depth: len(k.scopes) };
+    push(k.loops, loop);
+    compile_statement(k, node.body)?;
+    pop(k.loops);
+    exit_scope(k, node.line);
+    for (jump in loop.continues) {
+      patch(k, jump, len(k.code));
+    }
+    emit(k, "GET", constant(k, iterator_name), node.line);
+    emit(k, "CONST", constant(k, 1), node.line);
+    emit(k, "ADD", nil, node.line);
+    emit(k, "SET", constant(k, iterator_name), node.line);
+    emit(k, "POP", nil, node.line);
+    emit(k, "JUMP", start, node.line);
+    patch(k, exit, len(k.code));
+    for (jump in loop.exits) {
+      patch(k, jump, len(k.code));
+    }
+  } else {
+    let items_name = hidden_name(k, "items");
+    compile_expression(k, node.iterable)?;
+    emit(k, "DEFINE", constant(k, items_name), node.line);
+    let index_name = hidden_name(k, "index");
+    emit(k, "CONST", constant(k, 0), node.line);
+    emit(k, "DEFINE", constant(k, index_name), node.line);
+    let start = len(k.code);
+    emit(k, "GET", constant(k, index_name), node.line);
+    emit(k, "GET", constant(k, items_name), node.line);
+    emit(k, "LEN", nil, node.line);
+    emit(k, "LT", nil, node.line);
+    let exit = emit(k, "JUMP_IF_FALSE", nil, node.line);
+    enter_scope(k);
+    emit(k, "GET", constant(k, items_name), node.line);
+    emit(k, "GET", constant(k, index_name), node.line);
+    emit(k, "INDEX_GET", nil, node.line);
+    emit(k, "DEFINE", constant(k, node.name), node.line);
+    declare(k, node.name);
+    let loop = { start: start, exits: [], continues: [], depth: len(k.scopes) };
+    push(k.loops, loop);
+    compile_statement(k, node.body)?;
+    pop(k.loops);
+    exit_scope(k, node.line);
+    for (jump in loop.continues) {
+      patch(k, jump, len(k.code));
+    }
+    emit(k, "GET", constant(k, index_name), node.line);
+    emit(k, "CONST", constant(k, 1), node.line);
+    emit(k, "ADD", nil, node.line);
+    emit(k, "SET", constant(k, index_name), node.line);
+    emit(k, "POP", nil, node.line);
+    emit(k, "JUMP", start, node.line);
+    patch(k, exit, len(k.code));
+    for (jump in loop.exits) {
+      patch(k, jump, len(k.code));
+    }
+  }
+  exit_scope(k, node.line);
+  return ok(nil);
+}
+
+fn compile_function(k, node, name) -> result<any> {
+  let saved_code = k.code;
+  let saved_lines = k.lines;
+  let saved_scopes = k.scopes;
+  let saved_loops = k.loops;
+  k.code = [];
+  k.lines = [];
+  k.scopes = [{ names: {}, parent: nil }];
+  k.loops = [];
+  for (parameter in node.params) {
+    declare(k, parameter);
+  }
+  for (statement in node.body.body) {
+    compile_statement(k, statement)?;
+  }
+  emit(k, "NIL", nil, node.line);
+  emit(k, "RETURN", nil, node.line);
+  let label = name;
+  if (label == nil) {
+    label = "<lambda>";
+  }
+  let form = { name: label, arity: len(node.params), params: node.params, code: k.code, lines: k.lines };
+  k.code = saved_code;
+  k.lines = saved_lines;
+  k.scopes = saved_scopes;
+  k.loops = saved_loops;
+  return ok(form);
+}
+
+fn compile_expression(k, node) -> result<any> {
+  if (node == nil) {
+    return ok(nil);
+  }
+  let kind = node.type;
+  if (kind == "Literal") {
+    let value = node.value;
+    if (value == nil) {
+      emit(k, "NIL", nil, node.line);
+      return ok(nil);
+    }
+    if (type(value) == "boolean") {
+      if (value) {
+        emit(k, "TRUE", nil, node.line);
+      } else {
+        emit(k, "FALSE", nil, node.line);
+      }
+      return ok(nil);
+    }
+    emit(k, "CONST", constant(k, value), node.line);
+    return ok(nil);
+  }
+  if (kind == "Name") {
+    emit(k, "GET", constant(k, name_for(k, node.name)), node.line);
+    return ok(nil);
+  }
+  if (kind == "Assign") {
+    compile_expression(k, node.value)?;
+    emit(k, "SET", constant(k, name_for(k, node.name)), node.line);
+    return ok(nil);
+  }
+  if (kind == "Binary") {
+    let operator = node.operator;
+    if (operator == "and" or operator == "&&" or operator == "or" or operator == "||") {
+      let shortcut = "JUMP_IF_TRUE_KEEP";
+      if (operator == "and" or operator == "&&") {
+        shortcut = "JUMP_IF_FALSE_KEEP";
+      }
+      compile_expression(k, node.left)?;
+      let jump = emit(k, shortcut, nil, node.line);
+      emit(k, "POP", nil, node.line);
+      compile_expression(k, node.right)?;
+      patch(k, jump, len(k.code));
+      return ok(nil);
+    }
+    compile_expression(k, node.left)?;
+    compile_expression(k, node.right)?;
+    let table = binary_ops();
+    emit(k, table[operator], nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "Unary") {
+    compile_expression(k, node.operand)?;
+    if (node.operator == "-") {
+      emit(k, "NEG", nil, node.line);
+    } else {
+      emit(k, "NOT", nil, node.line);
+    }
+    return ok(nil);
+  }
+  if (kind == "List") {
+    for (item in node.items) {
+      compile_expression(k, item)?;
+    }
+    emit(k, "BUILD_LIST", len(node.items), node.line);
+    return ok(nil);
+  }
+  if (kind == "Map") {
+    for (entry in node.entries) {
+      emit(k, "CONST", constant(k, entry.key), node.line);
+      compile_expression(k, entry.value)?;
+    }
+    emit(k, "BUILD_MAP", len(node.entries), node.line);
+    return ok(nil);
+  }
+  if (kind == "Index") {
+    compile_expression(k, node.object)?;
+    compile_expression(k, node.index)?;
+    emit(k, "INDEX_GET", nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "IndexAssign") {
+    compile_expression(k, node.object)?;
+    compile_expression(k, node.index)?;
+    compile_expression(k, node.value)?;
+    emit(k, "INDEX_SET", nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "Member") {
+    compile_expression(k, node.object)?;
+    emit(k, "GET_FIELD", constant(k, node.name), node.line);
+    return ok(nil);
+  }
+  if (kind == "MemberAssign") {
+    compile_expression(k, node.object)?;
+    compile_expression(k, node.value)?;
+    emit(k, "SET_FIELD", constant(k, node.name), node.line);
+    return ok(nil);
+  }
+  if (kind == "Try") {
+    compile_expression(k, node.value)?;
+    emit(k, "TRY", nil, node.line);
+    return ok(nil);
+  }
+  if (kind == "Call") {
+    compile_expression(k, node.callee)?;
+    for (argument in node.args) {
+      compile_expression(k, argument)?;
+    }
+    emit(k, "CALL", len(node.args), node.line);
+    return ok(nil);
+  }
+  if (kind == "Lambda") {
+    let form = compile_function(k, node, nil)?;
+    emit(k, "CLOSURE", constant(k, form), node.line);
+    return ok(nil);
+  }
+  return err("cannot compile expression " + kind + at_line(node.line));
+}
+
+export fn compile_graph(graph) -> result<any> {
+  let k = new_state();
+  for (owner in graph.order) {
+    k.module_names = {};
+    for (statement in owner.body) {
+      if (statement.type == "Let" or statement.type == "Function") {
+        k.module_names[statement.name] = owner.name + "$" + statement.name;
+      }
+    }
+    for (imported in owner.imports) {
+      let names = keys(imported.target.exports);
+      for (name in names) {
+        emit(k, "CONST", constant(k, name), 0);
+        emit(k, "GET", constant(k, imported.target.name + "$" + name), 0);
+      }
+      emit(k, "BUILD_MAP", len(names), 0);
+      emit(k, "DEFINE", constant(k, imported.alias), 0);
+    }
+    for (statement in owner.body) {
+      compile_statement(k, statement)?;
+    }
+  }
+  emit(k, "HALT", nil, 0);
+  return ok({ code: k.code, constants: k.constants, lines: k.lines });
+}

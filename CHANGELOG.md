@@ -8,6 +8,22 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**moss compiles moss on the Rust engine**
+
+- `selfhost/` is the compiler written in moss: lexer, parser, checker, module linker and code generator,
+  and `selfhost/compile.moss` runs the whole thing on a file given in `args()` and prints the bytecode as
+  JSON. It reads source with `read_file`, which now hands back `result<string>`, and its builtin type table
+  matches the JavaScript checker's.
+- The Rust bytecode engine has a host for that: `args()`, `read_file`, `write_file` and `append_file`,
+  with the same result values the JavaScript host gives, so `moss-rs --bytecode program.json -- file.moss`
+  runs a compiler that was written in moss.
+- `test/selfhost-rust.test.js` runs the fixed point through the `moss-rs` binary: the JavaScript compiler
+  builds stage 0, the Rust engine runs stage 0 on `selfhost/compile.moss` to get stage 1, runs stage 1 to
+  get stage 2, and stage 2 has to be byte-identical to stage 1 and stage 1 has to equal what the JavaScript
+  compiler produces. It also runs programs compiled that way on the Rust engine and compares their output.
+- The collector grows its threshold with the live set instead of collecting every 4000 allocations, which
+  is what made self-compilation take minutes instead of a second.
+
 **One compiler, two machines**
 
 - `moss bytecode file.moss` writes the compiled program as JSON: the instructions, the line each one came

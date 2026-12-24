@@ -246,10 +246,15 @@ pub struct Machine {
     pub output: Vec<String>,
     pub steps: u64,
     pub max_steps: u64,
+    pub argv: Vec<String>,
 }
 
 pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
-    let mut machine = Machine { output: Vec::new(), steps: 0, max_steps };
+    run_with_argv(program, max_steps, Vec::new())
+}
+
+pub fn run_with_argv(program: crate::bytecode::Program, max_steps: u64, argv: Vec<String>) -> Result<Vec<String>, String> {
+    let mut machine = Machine { output: Vec::new(), steps: 0, max_steps, argv };
     machine.execute(program.main, program.constants)?;
     Ok(machine.output)
 }
@@ -1020,7 +1025,33 @@ impl Machine {
                 ("collections".to_string(), Value::Number(0.0)),
                 ("allocated".to_string(), Value::Number(0.0)),
             ])),
-            "args" => Ok(list(Vec::new())),
+            "args" => Ok(list(self.argv.iter().map(|word| text(word)).collect())),
+            "read_file" => {
+                let path = needs_text("read_file", args, 0, line)?.to_string();
+                match std::fs::read_to_string(&path) {
+                    Ok(contents) => Ok(result_ok(text(&contents))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                }
+            }
+            "write_file" => {
+                let path = needs_text("write_file", args, 0, line)?.to_string();
+                let contents = format_value(args.get(1).unwrap_or(&Value::Nil));
+                match std::fs::write(&path, contents) {
+                    Ok(()) => Ok(result_ok(Value::Nil)),
+                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                }
+            }
+            "append_file" => {
+                let path = needs_text("append_file", args, 0, line)?.to_string();
+                let contents = format_value(args.get(1).unwrap_or(&Value::Nil));
+                match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                    Ok(mut file) => match std::io::Write::write_all(&mut file, contents.as_bytes()) {
+                        Ok(()) => Ok(result_ok(Value::Nil)),
+                        Err(error) => Ok(result_err(&file_error(&error, &path))),
+                    },
+                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                }
+            }
             "sleep" => {
                 let milliseconds = needs_number("sleep", args, 0, line)?;
                 if milliseconds < 0.0 {
@@ -1032,6 +1063,16 @@ impl Machine {
             other => Err(no_host(other, line)),
         }
     }
+}
+
+fn file_error(error: &std::io::Error, path: &str) -> String {
+    let message = match error.kind() {
+        std::io::ErrorKind::NotFound => "ENOENT: no such file or directory".to_string(),
+        std::io::ErrorKind::PermissionDenied => "EACCES: permission denied".to_string(),
+        std::io::ErrorKind::AlreadyExists => "EEXIST: file already exists".to_string(),
+        _ => format!("{error}"),
+    };
+    format!("{message}, open '{path}'")
 }
 
 fn response(status: f64, body: &str, content_type: &str) -> Value {

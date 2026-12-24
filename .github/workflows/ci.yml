@@ -54,3 +54,5 @@ jobs:
         run: node --test test/rust.test.js
       - name: the bytecode the compiler writes runs on the rust engine
         run: node --test test/bytecode.test.js
+      - name: moss compiles moss on the rust engine
+        run: node --test test/selfhost-rust.test.js

@@ -1,4 +1,5 @@
 import { parse } from "./parser.js";
+import { KEYWORDS } from "./lexer.js";
 
 const PRECEDENCE = new Map([
   ["or", 1], ["||", 1],
@@ -185,7 +186,17 @@ function wrap(text, precedence, minimum) {
 }
 
 function quote(text) {
-  return JSON.stringify(text);
+  let out = "";
+  for (const character of text) {
+    if (character === "\\") out += "\\\\";
+    else if (character === "\"") out += "\\\"";
+    else if (character === "\n") out += "\\n";
+    else if (character === "\t") out += "\\t";
+    else if (character === "\r") out += "\\r";
+    else if (character === "\0") out += "\\0";
+    else out += character;
+  }
+  return `"${out}"`;
 }
 
 function literal(value) {
@@ -200,7 +211,7 @@ function literal(value) {
 }
 
 function key(name) {
-  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : quote(name);
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !KEYWORDS.has(name) ? name : quote(name);
 }
 
 export function format(source) {

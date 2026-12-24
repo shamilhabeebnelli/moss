@@ -10,6 +10,12 @@ Two engines, one language. `src/` is the reference implementation and the one wi
 `rust/` is a Rust engine that runs the same programs and prints the same output, and it is the fast one.
 A test runs both and refuses to pass unless they agree.
 
+moss compiles itself on both machines. The compiler in `selfhost/` is written in moss: `selfhost/compile.moss`
+reads a program with `read_file`, checks it and writes the bytecode out as JSON. Run that program on the
+JavaScript machine, feed its output back to itself, and the third generation is byte-identical to the
+second; the test suite proves it, and `test/selfhost-rust.test.js` proves the same thing through the Rust
+engine's binary, which needs no JavaScript at all to run it.
+
 The compiler's output is data. `moss bytecode file.moss` writes the whole program as JSON - the
 instructions, the line of each instruction and the constant table, with each function in it as its own
 code, parameters and arity - and `moss-rs --bytecode program.json` runs that JSON with no source file and

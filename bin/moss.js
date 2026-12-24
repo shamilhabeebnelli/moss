@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, statSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import { fileHost } from "../src/host.js";
 import { join } from "node:path";
 import { createServer } from "node:http";

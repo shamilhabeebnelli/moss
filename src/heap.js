@@ -28,6 +28,7 @@ const release = (value) => {
 
 export class Heap {
   constructor(threshold = 4000) {
+    this.minimumThreshold = threshold;
     this.threshold = threshold;
     this.objects = new Set();
     this.pinned = new Set();
@@ -44,6 +45,7 @@ export class Heap {
       this.allocated += 1;
       this.count += 1;
       this.live = this.count;
+    this.threshold = Math.max(this.minimumThreshold, this.live * 2);
     }
     return value;
   }

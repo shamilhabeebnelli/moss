@@ -1,0 +1,7 @@
+let passed = args();
+
+print len(passed);
+
+for (item in passed) {
+  print item;
+}
