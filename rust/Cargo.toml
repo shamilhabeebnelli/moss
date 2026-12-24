@@ -3,7 +3,7 @@ name = "moss-rs"
 version = "0.1.0"
 edition = "2021"
 description = "a Rust implementation of the moss language"
-license = "GPL-3.0-or-later"
+license = "MIT"
 
 [lib]
 name = "moss"

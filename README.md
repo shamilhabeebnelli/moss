@@ -676,8 +676,8 @@ code disagree, the code is right and the spec is the bug.
 
 ## Licence
 
-GPL-3.0-or-later for the whole thing, LGPL-3.0-or-later for the reusable pieces (`lexer.js`,
-`parser.js`, `compiler.js`, `vm.js`) so they can be lifted into another project. See `LICENSE` and
-`LICENSE.LGPL`. No MIT. Those four files are the ones the LGPL covers and every other file is
-GPL-3.0-or-later; `package.json` declares the package as a whole GPL-3.0-or-later, and no source file
-carries a per-file header, so the two licence files are the grant.
+MIT, the whole thing, every file. See `LICENSE`: use it, change it, ship it, sell it, keep the
+copyright line and the permission notice with it. The compiler and the machine are as liftable as the
+rest, so a project that wants the lexer, the parser, the compiler or the VM can take them under the same
+terms. `package.json` and `rust/Cargo.toml` declare MIT as well, and no source file carries a per-file
+header, so `LICENSE` is the grant.

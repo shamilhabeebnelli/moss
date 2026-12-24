@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "description": "A programming language with modules, a type checker, results, its own collector, a bytecode VM and a Rust engine",
   "type": "module",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "author": "Shamil Habeeb Nelli <shamilhabeeb5@gmail.com>",
   "main": "src/moss.js",
   "bin": { "moss": "./bin/moss.js" },
