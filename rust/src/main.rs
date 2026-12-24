@@ -1,4 +1,7 @@
 mod ast;
+mod bytecode;
+mod engine;
+mod json;
 mod checker;
 mod lexer;
 mod parser;
@@ -20,6 +23,35 @@ fn main() -> ExitCode {
         eprintln!("moss-rs: give me a file to run");
         return ExitCode::FAILURE;
     };
+    let bytecode_mode = args.iter().any(|argument| argument == "--bytecode") || path.ends_with(".json");
+    if bytecode_mode {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) => {
+                eprintln!("moss-rs: cannot read {path}: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let program = match bytecode::decode(&text) {
+            Ok(program) => program,
+            Err(error) => {
+                eprintln!("moss-rs: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match engine::run(program, 500_000_000) {
+            Ok(output) => {
+                for line in output {
+                    println!("{line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("moss-rs: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {

@@ -1,0 +1,1112 @@
+use crate::bytecode::{Constant, Function, Op};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+pub type EnvRef = Rc<RefCell<Env>>;
+
+pub struct Env {
+    vars: HashMap<String, Value>,
+    parent: Option<EnvRef>,
+}
+
+impl Env {
+    fn new(parent: Option<EnvRef>) -> EnvRef {
+        Rc::new(RefCell::new(Env { vars: HashMap::new(), parent }))
+    }
+
+    fn define(env: &EnvRef, name: &str, value: Value) {
+        env.borrow_mut().vars.insert(name.to_string(), value);
+    }
+
+    fn find(env: &EnvRef, name: &str) -> Option<EnvRef> {
+        let mut current = Some(env.clone());
+        while let Some(scope) = current {
+            if scope.borrow().vars.contains_key(name) {
+                return Some(scope);
+            }
+            current = scope.borrow().parent.clone();
+        }
+        None
+    }
+
+    fn get(env: &EnvRef, name: &str, line: u32) -> Result<Value, String> {
+        match Env::find(env, name) {
+            Some(scope) => Ok(scope.borrow().vars.get(name).cloned().unwrap_or(Value::Nil)),
+            None => Err(format!("undefined name {name} at line {line}")),
+        }
+    }
+
+    fn set(env: &EnvRef, name: &str, value: Value, line: u32) -> Result<(), String> {
+        match Env::find(env, name) {
+            Some(scope) => {
+                scope.borrow_mut().vars.insert(name.to_string(), value);
+                Ok(())
+            }
+            None => Err(format!("cannot assign to undefined name {name} at line {line}")),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum Value {
+    Nil,
+    Bool(bool),
+    Number(f64),
+    Text(Rc<String>),
+    List(Rc<RefCell<Vec<Value>>>),
+    Map(Rc<RefCell<MapValue>>),
+    Function(Rc<Closure>),
+    Builtin(&'static str),
+}
+
+pub struct Closure {
+    pub proto: Rc<Function>,
+    pub env: EnvRef,
+}
+
+pub struct MapValue {
+    pub entries: Vec<(String, Value)>,
+    index: HashMap<String, usize>,
+}
+
+impl MapValue {
+    pub fn new() -> MapValue {
+        MapValue { entries: Vec::new(), index: HashMap::new() }
+    }
+
+    pub fn get(&self, key: &str) -> Option<Value> {
+        self.index.get(key).map(|at| self.entries[*at].1.clone())
+    }
+
+    pub fn set(&mut self, key: String, value: Value) {
+        match self.index.get(&key) {
+            Some(at) => self.entries[*at].1 = value,
+            None => {
+                self.index.insert(key.clone(), self.entries.len());
+                self.entries.push((key, value));
+            }
+        }
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.index.contains_key(key)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        self.entries.iter().map(|(key, _)| key.clone()).collect()
+    }
+}
+
+pub fn text(value: &str) -> Value {
+    Value::Text(Rc::new(value.to_string()))
+}
+
+pub fn list(items: Vec<Value>) -> Value {
+    Value::List(Rc::new(RefCell::new(items)))
+}
+
+pub fn map_value(entries: Vec<(String, Value)>) -> Value {
+    let mut map = MapValue::new();
+    for (key, value) in entries {
+        map.set(key, value);
+    }
+    Value::Map(Rc::new(RefCell::new(map)))
+}
+
+pub fn result_ok(value: Value) -> Value {
+    map_value(vec![("ok".to_string(), Value::Bool(true)), ("value".to_string(), value)])
+}
+
+pub fn result_err(message: &str) -> Value {
+    map_value(vec![("ok".to_string(), Value::Bool(false)), ("error".to_string(), text(message))])
+}
+
+pub fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Nil => "nil",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::Text(_) => "string",
+        Value::List(_) => "list",
+        Value::Map(_) => "map",
+        Value::Function(_) | Value::Builtin(_) => "function",
+    }
+}
+
+pub fn format_number(number: f64) -> String {
+    if number.is_nan() {
+        return "NaN".to_string();
+    }
+    if number.is_infinite() {
+        return if number > 0.0 { "Infinity".to_string() } else { "-Infinity".to_string() };
+    }
+    if number.fract() == 0.0 && number.abs() < 1e15 {
+        return format!("{}", number as i64);
+    }
+    format!("{}", (number * 1e10).round() / 1e10)
+}
+
+pub fn format_value(value: &Value) -> String {
+    match value {
+        Value::Nil => "nil".to_string(),
+        Value::Bool(flag) => if *flag { "true".to_string() } else { "false".to_string() },
+        Value::Number(number) => format_number(*number),
+        Value::Text(content) => content.to_string(),
+        Value::List(items) => {
+            let inside: Vec<String> = items.borrow().iter().map(format_value).collect();
+            format!("[{}]", inside.join(", "))
+        }
+        Value::Map(map) => {
+            let inside: Vec<String> = map
+                .borrow()
+                .entries
+                .iter()
+                .map(|(key, item)| format!("{key}: {}", format_value(item)))
+                .collect();
+            format!("{{{}}}", inside.join(", "))
+        }
+        Value::Function(closure) => format!("<fn {}>", closure.proto.name),
+        Value::Builtin(name) => format!("<fn {name}>"),
+    }
+}
+
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Nil => false,
+        Value::Bool(flag) => *flag,
+        _ => true,
+    }
+}
+
+pub fn equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Nil, Value::Nil) => true,
+        (Value::Bool(one), Value::Bool(two)) => one == two,
+        (Value::Number(one), Value::Number(two)) => one == two,
+        (Value::Text(one), Value::Text(two)) => one == two,
+        (Value::List(one), Value::List(two)) => Rc::ptr_eq(one, two),
+        (Value::Map(one), Value::Map(two)) => Rc::ptr_eq(one, two),
+        (Value::Function(one), Value::Function(two)) => Rc::ptr_eq(one, two),
+        (Value::Builtin(one), Value::Builtin(two)) => one == two,
+        _ => false,
+    }
+}
+
+pub fn deep_equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::List(one), Value::List(two)) => {
+            let one = one.borrow();
+            let two = two.borrow();
+            one.len() == two.len() && one.iter().zip(two.iter()).all(|(a, b)| deep_equal(a, b))
+        }
+        (Value::Map(one), Value::Map(two)) => {
+            let one = one.borrow();
+            let two = two.borrow();
+            one.len() == two.len()
+                && one.entries.iter().all(|(key, value)| match two.get(key) {
+                    Some(other) => deep_equal(value, &other),
+                    None => false,
+                })
+        }
+        _ => equal(left, right),
+    }
+}
+
+pub fn key_text(value: &Value) -> String {
+    match value {
+        Value::Text(content) => content.to_string(),
+        other => format_value(other),
+    }
+}
+
+pub const BUILTINS: [&str; 77] = [
+    "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
+    "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
+    "http_get_bytes", "http_post_bytes", "env", "parse_json", "read_file", "write_file", "append_file",
+    "inflate", "deflate", "deflate_raw", "read_bytes", "write_bytes", "append_bytes", "args", "run",
+    "sleep", "parse_number", "type", "push", "pop", "keys", "has", "split", "join", "upper", "lower",
+    "print", "json_parse", "json_stringify", "abs", "floor", "ceil", "round", "sqrt", "min", "max",
+    "trim", "contains", "replace", "slice", "sort", "reverse", "sum", "text", "html", "json",
+    "redirect", "status", "query", "clock", "test", "assert_equal", "assert_true", "ok", "err",
+    "is_ok", "is_err", "unwrap", "unwrap_or", "error_of", "serve", "gc", "heap_stats",
+];
+
+struct Frame {
+    unit: Rc<Function>,
+    pointer: usize,
+    env: EnvRef,
+}
+
+pub struct Machine {
+    pub output: Vec<String>,
+    pub steps: u64,
+    pub max_steps: u64,
+}
+
+pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
+    let mut machine = Machine { output: Vec::new(), steps: 0, max_steps };
+    machine.execute(program.main, program.constants)?;
+    Ok(machine.output)
+}
+
+impl Machine {
+    fn constant<'a>(constants: &'a [Constant], at: usize, line: u32) -> Result<&'a Constant, String> {
+        constants.get(at).ok_or_else(|| format!("constant {at} is missing at line {line}"))
+    }
+
+    fn name_at(constants: &[Constant], at: usize, line: u32) -> Result<String, String> {
+        match Machine::constant(constants, at, line)? {
+            Constant::Text(content) => Ok(content.clone()),
+            other => Err(format!("expected a name and found {} at line {line}", constant_type(other))),
+        }
+    }
+
+    fn value_at(constants: &[Constant], at: usize, line: u32) -> Result<Value, String> {
+        match Machine::constant(constants, at, line)? {
+            Constant::Nil => Ok(Value::Nil),
+            Constant::Bool(flag) => Ok(Value::Bool(*flag)),
+            Constant::Number(number) => Ok(Value::Number(*number)),
+            Constant::Text(content) => Ok(text(content)),
+            Constant::Function(_) => Err(format!("a function is not a plain value at line {line}")),
+        }
+    }
+
+    fn execute(&mut self, program: Rc<Function>, constants: Rc<Vec<Constant>>) -> Result<(), String> {
+        let globals = Env::new(None);
+        for name in BUILTINS {
+            Env::define(&globals, name, Value::Builtin(name));
+        }
+        let mut unit = program;
+        let mut pointer = 0usize;
+        let mut env = globals.clone();
+        let mut stack: Vec<Value> = Vec::new();
+        let mut frames: Vec<Frame> = Vec::new();
+        while pointer < unit.code.len() {
+            self.steps += 1;
+            if self.steps > self.max_steps {
+                let line = unit.lines.get(pointer).copied().unwrap_or(0);
+                return Err(format!("the program ran too long and was stopped at line {line}"));
+            }
+            let (op, operand) = {
+                let instruction = &unit.code[pointer];
+                (instruction.op, instruction.operand)
+            };
+            let line = unit.lines.get(pointer).copied().unwrap_or(0);
+            pointer += 1;
+            match op {
+                Op::Const => stack.push(Machine::value_at(&constants, operand, line)?),
+                Op::Nil => stack.push(Value::Nil),
+                Op::True => stack.push(Value::Bool(true)),
+                Op::False => stack.push(Value::Bool(false)),
+                Op::Get => {
+                    let name = Machine::name_at(&constants, operand, line)?;
+                    stack.push(Env::get(&env, &name, line)?);
+                }
+                Op::Set => {
+                    let name = Machine::name_at(&constants, operand, line)?;
+                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    Env::set(&env, &name, value, line)?;
+                }
+                Op::Define => {
+                    let name = Machine::name_at(&constants, operand, line)?;
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    Env::define(&env, &name, value);
+                }
+                Op::EnterScope => env = Env::new(Some(env.clone())),
+                Op::ExitScope => {
+                    let parent = env.borrow().parent.clone();
+                    if let Some(parent) = parent {
+                        env = parent;
+                    }
+                }
+                Op::Pop => {
+                    stack.pop();
+                }
+                Op::Dup => {
+                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    stack.push(value);
+                }
+                Op::Add => {
+                    let right = stack.pop().unwrap_or(Value::Nil);
+                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let answer = match (&left, &right) {
+                        (Value::Number(one), Value::Number(two)) => Value::Number(one + two),
+                        (Value::List(one), Value::List(two)) => {
+                            let mut items = one.borrow().clone();
+                            items.extend(two.borrow().iter().cloned());
+                            list(items)
+                        }
+                        (Value::Text(_), _) | (_, Value::Text(_)) => {
+                            text(&format!("{}{}", format_value(&left), format_value(&right)))
+                        }
+                        _ => {
+                            return Err(format!(
+                                "cannot add a {} and a {} at line {line}",
+                                type_name(&left),
+                                type_name(&right)
+                            ))
+                        }
+                    };
+                    stack.push(answer);
+                }
+                Op::Sub | Op::Mul | Op::Div | Op::Mod => {
+                    let right = stack.pop().unwrap_or(Value::Nil);
+                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let (one, two) = match (&left, &right) {
+                        (Value::Number(one), Value::Number(two)) => (*one, *two),
+                        _ => {
+                            return Err(format!(
+                                "{} needs numbers, got {} and {} at line {line}",
+                                op.name().to_lowercase(),
+                                type_name(&left),
+                                type_name(&right)
+                            ))
+                        }
+                    };
+                    let answer = match op {
+                        Op::Sub => one - two,
+                        Op::Mul => one * two,
+                        Op::Div => {
+                            if two == 0.0 {
+                                return Err(format!("division by zero at line {line}"));
+                            }
+                            one / two
+                        }
+                        _ => {
+                            if two == 0.0 {
+                                return Err(format!("division by zero at line {line}"));
+                            }
+                            one % two
+                        }
+                    };
+                    stack.push(Value::Number(answer));
+                }
+                Op::Neg => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    match value {
+                        Value::Number(number) => stack.push(Value::Number(-number)),
+                        other => return Err(format!("cannot negate a {} at line {line}", type_name(&other))),
+                    }
+                }
+                Op::Not => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    stack.push(Value::Bool(!truthy(&value)));
+                }
+                Op::Eq | Op::Ne => {
+                    let right = stack.pop().unwrap_or(Value::Nil);
+                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let same = equal(&left, &right);
+                    stack.push(Value::Bool(if op == Op::Eq { same } else { !same }));
+                }
+                Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                    let right = stack.pop().unwrap_or(Value::Nil);
+                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let answer = match (&left, &right) {
+                        (Value::Number(one), Value::Number(two)) => compare(op, one.partial_cmp(two)),
+                        (Value::Text(one), Value::Text(two)) => compare(op, Some(one.cmp(two))),
+                        _ => {
+                            return Err(format!(
+                                "cannot compare a {} and a {} at line {line}",
+                                type_name(&left),
+                                type_name(&right)
+                            ))
+                        }
+                    };
+                    stack.push(Value::Bool(answer));
+                }
+                Op::Jump => pointer = operand,
+                Op::JumpIfFalse => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    if !truthy(&value) {
+                        pointer = operand;
+                    }
+                }
+                Op::JumpIfFalseKeep => {
+                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    if !truthy(&value) {
+                        pointer = operand;
+                    }
+                }
+                Op::JumpIfTrueKeep => {
+                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    if truthy(&value) {
+                        pointer = operand;
+                    }
+                }
+                Op::Closure => match Machine::constant(&constants, operand, line)? {
+                    Constant::Function(proto) => {
+                        stack.push(Value::Function(Rc::new(Closure { proto: proto.clone(), env: env.clone() })));
+                    }
+                    _ => return Err(format!("closure {operand} is not a function at line {line}")),
+                },
+                Op::Call => {
+                    let count = operand;
+                    let mut args = vec![Value::Nil; count];
+                    for at in (0..count).rev() {
+                        args[at] = stack.pop().unwrap_or(Value::Nil);
+                    }
+                    let callee = stack.pop().unwrap_or(Value::Nil);
+                    match callee {
+                        Value::Builtin(name) => {
+                            let answer = self.call_builtin(name, &args, line)?;
+                            stack.push(answer);
+                        }
+                        Value::Function(closure) => {
+                            if args.len() != closure.proto.arity {
+                                return Err(format!(
+                                    "{} takes {} argument(s) and got {} at line {line}",
+                                    closure.proto.name,
+                                    closure.proto.arity,
+                                    args.len()
+                                ));
+                            }
+                            frames.push(Frame { unit: unit.clone(), pointer, env: env.clone() });
+                            let scope = Env::new(Some(closure.env.clone()));
+                            for (at, name) in closure.proto.params.iter().enumerate() {
+                                Env::define(&scope, name, args[at].clone());
+                            }
+                            env = scope;
+                            unit = closure.proto.clone();
+                            pointer = 0;
+                        }
+                        other => return Err(format!("cannot call a {} at line {line}", type_name(&other))),
+                    }
+                }
+                Op::Return => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    match frames.pop() {
+                        Some(frame) => {
+                            unit = frame.unit;
+                            pointer = frame.pointer;
+                            env = frame.env;
+                            stack.push(value);
+                        }
+                        None => {
+                            stack.push(value);
+                            pointer = unit.code.len();
+                        }
+                    }
+                }
+                Op::Try => {
+                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    let (ok, payload) = match &value {
+                        Value::Map(map) => {
+                            let map = map.borrow();
+                            match map.get("ok") {
+                                Some(Value::Bool(flag)) => (flag, map.get(if flag { "value" } else { "error" }).unwrap_or(Value::Nil)),
+                                _ => return Err(format!("? needs a result value at line {line}")),
+                            }
+                        }
+                        _ => return Err(format!("? needs a result value at line {line}")),
+                    };
+                    if ok {
+                        stack.pop();
+                        stack.push(payload);
+                    } else {
+                        match frames.pop() {
+                            Some(frame) => {
+                                unit = frame.unit;
+                                pointer = frame.pointer;
+                                env = frame.env;
+                                stack.pop();
+                                stack.push(value);
+                            }
+                            None => {
+                                stack.push(value);
+                                pointer = unit.code.len();
+                            }
+                        }
+                    }
+                }
+                Op::Print => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    self.output.push(format_value(&value));
+                }
+                Op::BuildList => {
+                    let count = operand.min(stack.len());
+                    let items = stack.split_off(stack.len() - count);
+                    stack.push(list(items));
+                }
+                Op::BuildMap => {
+                    let count = (operand * 2).min(stack.len());
+                    let entries = stack.split_off(stack.len() - count);
+                    let mut map = MapValue::new();
+                    for pair in entries.chunks(2) {
+                        if pair.len() == 2 {
+                            map.set(key_text(&pair[0]), pair[1].clone());
+                        }
+                    }
+                    stack.push(Value::Map(Rc::new(RefCell::new(map))));
+                }
+                Op::IndexGet => {
+                    let index = stack.pop().unwrap_or(Value::Nil);
+                    let object = stack.pop().unwrap_or(Value::Nil);
+                    stack.push(index_get(&object, &index, line)?);
+                }
+                Op::IndexSet => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let index = stack.pop().unwrap_or(Value::Nil);
+                    let object = stack.pop().unwrap_or(Value::Nil);
+                    index_set(&object, &index, value.clone(), line)?;
+                    stack.push(value);
+                }
+                Op::GetField => {
+                    let name = Machine::name_at(&constants, operand, line)?;
+                    let object = stack.pop().unwrap_or(Value::Nil);
+                    match object {
+                        Value::Map(map) => stack.push(map.borrow().get(&name).unwrap_or(Value::Nil)),
+                        other => return Err(format!("cannot read .{name} from a {} at line {line}", type_name(&other))),
+                    }
+                }
+                Op::SetField => {
+                    let name = Machine::name_at(&constants, operand, line)?;
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let object = stack.pop().unwrap_or(Value::Nil);
+                    match object {
+                        Value::Map(map) => {
+                            map.borrow_mut().set(name, value.clone());
+                            stack.push(value);
+                        }
+                        other => return Err(format!("cannot set .{name} on a {} at line {line}", type_name(&other))),
+                    }
+                }
+                Op::Len => {
+                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let size = match &value {
+                        Value::Text(content) => content.encode_utf16().count(),
+                        Value::List(items) => items.borrow().len(),
+                        Value::Map(map) => map.borrow().len(),
+                        other => return Err(format!("cannot take the length of a {} at line {line}", type_name(other))),
+                    };
+                    stack.push(Value::Number(size as f64));
+                }
+                Op::Halt => pointer = unit.code.len(),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn constant_type(constant: &Constant) -> &'static str {
+    match constant {
+        Constant::Nil => "nil",
+        Constant::Bool(_) => "boolean",
+        Constant::Number(_) => "number",
+        Constant::Text(_) => "string",
+        Constant::Function(_) => "function",
+    }
+}
+
+fn compare(op: Op, ordering: Option<std::cmp::Ordering>) -> bool {
+    use std::cmp::Ordering;
+    match ordering {
+        Some(ordering) => match op {
+            Op::Lt => ordering == Ordering::Less,
+            Op::Le => ordering != Ordering::Greater,
+            Op::Gt => ordering == Ordering::Greater,
+            _ => ordering != Ordering::Less,
+        },
+        None => false,
+    }
+}
+
+fn whole(number: &Value) -> Option<f64> {
+    match number {
+        Value::Number(value) if value.fract() == 0.0 && value.is_finite() => Some(*value),
+        _ => None,
+    }
+}
+
+fn index_get(object: &Value, index: &Value, line: u32) -> Result<Value, String> {
+    match object {
+        Value::List(items) => {
+            let at = whole(index).ok_or_else(|| format!("a list needs a whole number index at line {line}"))?;
+            let items = items.borrow();
+            if at < 0.0 || at >= items.len() as f64 {
+                return Err(format!("index {} is outside a list of {} at line {line}", format_number(at), items.len()));
+            }
+            Ok(items[at as usize].clone())
+        }
+        Value::Text(content) => {
+            let at = whole(index).ok_or_else(|| format!("a string needs a whole number index at line {line}"))?;
+            let length = content.chars().count();
+            if at < 0.0 || at >= length as f64 {
+                return Err(format!("index {} is outside a string of {} at line {line}", format_number(at), length));
+            }
+            Ok(text(&content.chars().nth(at as usize).unwrap_or(' ').to_string()))
+        }
+        Value::Map(map) => {
+            let key = key_text(index);
+            let map = map.borrow();
+            Ok(map.get(&key).unwrap_or(Value::Nil))
+        }
+        other => Err(format!("cannot index a {} at line {line}", type_name(other))),
+    }
+}
+
+fn index_set(object: &Value, index: &Value, value: Value, line: u32) -> Result<(), String> {
+    match object {
+        Value::List(items) => {
+            let at = whole(index).ok_or_else(|| format!("a list needs a whole number index at line {line}"))?;
+            let mut items = items.borrow_mut();
+            if at < 0.0 || at >= items.len() as f64 {
+                return Err(format!("index {} is outside a list of {} at line {line}", format_number(at), items.len()));
+            }
+            items[at as usize] = value;
+            Ok(())
+        }
+        Value::Map(map) => {
+            map.borrow_mut().set(key_text(index), value);
+            Ok(())
+        }
+        other => Err(format!("cannot assign into a {} at line {line}", type_name(other))),
+    }
+}
+
+fn bounds(length: usize, start: f64, end: f64) -> (usize, usize) {
+    let length = length as f64;
+    let start = if start < 0.0 { (length + start).max(0.0) } else { start.min(length) };
+    let end = if end < 0.0 { (length + end).max(0.0) } else { end.min(length) };
+    let start = start.trunc() as usize;
+    let end = end.trunc() as usize;
+    if end < start {
+        (start, start)
+    } else {
+        (start, end)
+    }
+}
+
+fn needs_number(name: &str, args: &[Value], at: usize, line: u32) -> Result<f64, String> {
+    match args.get(at) {
+        Some(Value::Number(number)) => Ok(*number),
+        Some(other) => Err(format!("{name}() needs a number and is given a {} at line {line}", type_name(other))),
+        None => Err(format!("{name}() needs a number and is given nil at line {line}")),
+    }
+}
+
+fn needs_text<'a>(name: &str, args: &'a [Value], at: usize, line: u32) -> Result<&'a str, String> {
+    match args.get(at) {
+        Some(Value::Text(content)) => Ok(content.as_str()),
+        Some(other) => Err(format!("{name}() needs a string and is given a {} at line {line}", type_name(other))),
+        None => Err(format!("{name}() needs a string and is given nil at line {line}")),
+    }
+}
+
+fn no_host(name: &str, line: u32) -> String {
+    format!("{name}() needs a host and the bytecode engine runs without one at line {line}")
+}
+
+impl Machine {
+    fn call_builtin(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
+        match name {
+            "len" => match args.first() {
+                Some(Value::Text(content)) => Ok(Value::Number(content.encode_utf16().count() as f64)),
+                Some(Value::List(items)) => Ok(Value::Number(items.borrow().len() as f64)),
+                Some(Value::Map(map)) => Ok(Value::Number(map.borrow().len() as f64)),
+                Some(other) => Err(format!("len() cannot measure a {} at line {line}", type_name(other))),
+                None => Err(format!("len() cannot measure a nil at line {line}")),
+            },
+            "str" => Ok(text(&format_value(args.first().unwrap_or(&Value::Nil)))),
+            "num" => match args.first() {
+                Some(Value::Number(number)) => Ok(Value::Number(*number)),
+                Some(Value::Text(content)) => {
+                    let trimmed = content.trim();
+                    if trimmed.is_empty() {
+                        return Ok(Value::Number(0.0));
+                    }
+                    match trimmed.parse::<f64>() {
+                        Ok(number) => Ok(Value::Number(number)),
+                        Err(_) => Err(format!("num() cannot read {} at line {line}", crate::json::quote(content))),
+                    }
+                }
+                Some(other) => Err(format!("num() cannot convert a {} at line {line}", type_name(other))),
+                None => Err(format!("num() cannot convert a nil at line {line}")),
+            },
+            "parse_number" => match args.first() {
+                Some(Value::Number(number)) => Ok(result_ok(Value::Number(*number))),
+                Some(Value::Text(content)) => {
+                    let trimmed = content.trim();
+                    if trimmed.is_empty() {
+                        return Ok(result_err("there is no number here"));
+                    }
+                    match trimmed.parse::<f64>() {
+                        Ok(number) => Ok(result_ok(Value::Number(number))),
+                        Err(_) => Ok(result_err(&format!("{} is not a number", crate::json::quote(content)))),
+                    }
+                }
+                Some(other) => Ok(result_err(&format!("cannot read a {} as a number", type_name(other)))),
+                None => Ok(result_err("cannot read a nil as a number")),
+            },
+            "type" => Ok(text(type_name(args.first().unwrap_or(&Value::Nil)))),
+            "push" => match args.first() {
+                Some(Value::List(items)) => {
+                    items.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Nil));
+                    Ok(args[0].clone())
+                }
+                Some(other) => Err(format!("push() needs a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("push() needs a list, got a nil at line {line}")),
+            },
+            "pop" => match args.first() {
+                Some(Value::List(items)) => Ok(items.borrow_mut().pop().unwrap_or(Value::Nil)),
+                Some(other) => Err(format!("pop() needs a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("pop() needs a list, got a nil at line {line}")),
+            },
+            "keys" => match args.first() {
+                Some(Value::Map(map)) => Ok(list(map.borrow().keys().into_iter().map(|key| text(&key)).collect())),
+                Some(other) => Err(format!("keys() needs a map, got a {} at line {line}", type_name(other))),
+                None => Err(format!("keys() needs a map, got a nil at line {line}")),
+            },
+            "has" => match args.first() {
+                Some(Value::Map(map)) => {
+                    let key = key_text(args.get(1).unwrap_or(&Value::Nil));
+                    Ok(Value::Bool(map.borrow().has(&key)))
+                }
+                Some(Value::List(items)) => match args.get(1) {
+                    Some(Value::Number(number)) => {
+                        let length = items.borrow().len() as f64;
+                        Ok(Value::Bool(*number >= 0.0 && *number < length))
+                    }
+                    _ => Ok(Value::Bool(false)),
+                },
+                Some(other) => Err(format!("has() needs a map or a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("has() needs a map or a list, got a nil at line {line}")),
+            },
+            "split" => {
+                let content = needs_text("split", args, 0, line)?;
+                let separator = needs_text("split", args, 1, line)?;
+                let parts: Vec<Value> = if separator.is_empty() {
+                    content.chars().map(|character| text(&character.to_string())).collect()
+                } else {
+                    content.split(separator).map(text).collect()
+                };
+                Ok(list(parts))
+            }
+            "join" => match args.first() {
+                Some(Value::List(items)) => {
+                    let separator = needs_text("join", args, 1, line)?;
+                    let parts: Vec<String> = items.borrow().iter().map(format_value).collect();
+                    Ok(text(&parts.join(separator)))
+                }
+                _ => Err(format!("join() needs a list and a string at line {line}")),
+            },
+            "upper" => Ok(text(&needs_text("upper", args, 0, line)?.to_uppercase())),
+            "lower" => Ok(text(&needs_text("lower", args, 0, line)?.to_lowercase())),
+            "trim" => Ok(text(needs_text("trim", args, 0, line)?.trim())),
+            "contains" => {
+                let content = needs_text("contains", args, 0, line)?;
+                let part = needs_text("contains", args, 1, line)?;
+                Ok(Value::Bool(content.contains(part)))
+            }
+            "replace" => {
+                let content = needs_text("replace", args, 0, line)?;
+                let from = needs_text("replace", args, 1, line)?;
+                let to = needs_text("replace", args, 2, line)?;
+                let answer = if from.is_empty() {
+                    content.chars().map(|character| character.to_string()).collect::<Vec<String>>().join(to)
+                } else {
+                    content.split(from).collect::<Vec<&str>>().join(to)
+                };
+                Ok(text(&answer))
+            }
+            "slice" => match args.first() {
+                Some(Value::List(items)) => {
+                    let start = needs_number("slice", args, 1, line)?;
+                    let end = needs_number("slice", args, 2, line)?;
+                    let items = items.borrow();
+                    let (from, to) = bounds(items.len(), start, end);
+                    Ok(list(items[from..to].to_vec()))
+                }
+                Some(Value::Text(content)) => {
+                    let start = needs_number("slice", args, 1, line)?;
+                    let end = needs_number("slice", args, 2, line)?;
+                    let characters: Vec<char> = content.chars().collect();
+                    let (from, to) = bounds(characters.len(), start, end);
+                    Ok(text(&characters[from..to].iter().collect::<String>()))
+                }
+                Some(other) => Err(format!("slice() cannot cut a {} at line {line}", type_name(other))),
+                None => Err(format!("slice() cannot cut a nil at line {line}")),
+            },
+            "sort" => match args.first() {
+                Some(Value::List(items)) => {
+                    let mut sorted = items.borrow().clone();
+                    sorted.sort_by(|left, right| match (left, right) {
+                        (Value::Number(one), Value::Number(two)) => one.partial_cmp(two).unwrap_or(std::cmp::Ordering::Equal),
+                        _ => format_value(left).cmp(&format_value(right)),
+                    });
+                    Ok(list(sorted))
+                }
+                Some(other) => Err(format!("sort() needs a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("sort() needs a list, got a nil at line {line}")),
+            },
+            "reverse" => match args.first() {
+                Some(Value::List(items)) => {
+                    let mut reversed = items.borrow().clone();
+                    reversed.reverse();
+                    Ok(list(reversed))
+                }
+                Some(other) => Err(format!("reverse() needs a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("reverse() needs a list, got a nil at line {line}")),
+            },
+            "sum" => match args.first() {
+                Some(Value::List(items)) => {
+                    let mut total = 0.0;
+                    for item in items.borrow().iter() {
+                        match item {
+                            Value::Number(number) => total += number,
+                            _ => return Err(format!("sum() needs a list of numbers at line {line}")),
+                        }
+                    }
+                    Ok(Value::Number(total))
+                }
+                Some(other) => Err(format!("sum() needs a list, got a {} at line {line}", type_name(other))),
+                None => Err(format!("sum() needs a list, got a nil at line {line}")),
+            },
+            _ => self.call_builtin_more(name, args, line),
+        }
+    }
+}
+
+impl Machine {
+    fn call_builtin_more(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
+        match name {
+            "print" => {
+                self.output.push(format_value(args.first().unwrap_or(&Value::Nil)));
+                Ok(Value::Nil)
+            }
+            "json_parse" => {
+                let content = needs_text("json_parse", args, 0, line)?;
+                match crate::json::parse(content) {
+                    Ok(value) => Ok(from_json(&value)),
+                    Err(error) => Err(format!("json_parse() could not read that: {error} at line {line}")),
+                }
+            }
+            "parse_json" => {
+                let content = match args.first() {
+                    Some(Value::Text(content)) => content,
+                    Some(other) => return Ok(result_err(&format!("cannot read a {} as json", type_name(other)))),
+                    None => return Ok(result_err("cannot read a nil as json")),
+                };
+                match crate::json::parse(content) {
+                    Ok(value) => Ok(result_ok(from_json(&value))),
+                    Err(error) => Ok(result_err(&format!("not json: {error}"))),
+                }
+            }
+            "json_stringify" => Ok(text(&to_json(args.first().unwrap_or(&Value::Nil)).to_string())),
+            "abs" => Ok(Value::Number(needs_number("abs", args, 0, line)?.abs())),
+            "floor" => Ok(Value::Number(needs_number("floor", args, 0, line)?.floor())),
+            "ceil" => Ok(Value::Number(needs_number("ceil", args, 0, line)?.ceil())),
+            "round" => Ok(Value::Number(needs_number("round", args, 0, line)?.round())),
+            "sqrt" => {
+                let number = needs_number("sqrt", args, 0, line)?;
+                if number < 0.0 {
+                    return Err(format!("sqrt() needs a number that is not negative at line {line}"));
+                }
+                Ok(Value::Number(number.sqrt()))
+            }
+            "min" => {
+                let one = needs_number("min", args, 0, line)?;
+                let two = needs_number("min", args, 1, line)?;
+                Ok(Value::Number(one.min(two)))
+            }
+            "max" => {
+                let one = needs_number("max", args, 0, line)?;
+                let two = needs_number("max", args, 1, line)?;
+                Ok(Value::Number(one.max(two)))
+            }
+            "text" => Ok(response(200.0, &format_value(args.first().unwrap_or(&Value::Nil)), "text/plain; charset=utf-8")),
+            "html" => Ok(response(200.0, &format_value(args.first().unwrap_or(&Value::Nil)), "text/html; charset=utf-8")),
+            "json" => Ok(response(200.0, &to_json(args.first().unwrap_or(&Value::Nil)).to_string(), "application/json")),
+            "redirect" => Ok(map_value(vec![
+                ("status".to_string(), Value::Number(302.0)),
+                ("body".to_string(), text("")),
+                ("type".to_string(), text("text/plain")),
+                ("location".to_string(), text(&format_value(args.first().unwrap_or(&Value::Nil)))),
+            ])),
+            "status" => {
+                let code = needs_number("status", args, 0, line)?;
+                match args.get(1) {
+                    Some(Value::Map(map)) => {
+                        let entries = map.borrow().entries.clone();
+                        let mut copy = MapValue::new();
+                        for (key, value) in entries {
+                            copy.set(key, value);
+                        }
+                        copy.set("status".to_string(), Value::Number(code));
+                        Ok(Value::Map(Rc::new(RefCell::new(copy))))
+                    }
+                    _ => Err(format!("status() needs a number and a response at line {line}")),
+                }
+            }
+            "query" => match args.first() {
+                Some(Value::Map(request)) => {
+                    let request = request.borrow();
+                    let key = key_text(args.get(1).unwrap_or(&Value::Nil));
+                    let found = match request.get("query") {
+                        Some(Value::Map(values)) => values.borrow().get(&key),
+                        _ => None,
+                    };
+                    Ok(found.unwrap_or_else(|| args.get(2).cloned().unwrap_or(Value::Nil)))
+                }
+                _ => Err(format!("query() needs a request at line {line}")),
+            },
+            "clock" => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|span| span.as_secs_f64())
+                    .unwrap_or(0.0);
+                Ok(Value::Number(now))
+            }
+            "test" | "assert_equal" | "assert_true" => Err(format!("{name}() only runs under moss test at line {line}")),
+            "ok" => Ok(result_ok(args.first().cloned().unwrap_or(Value::Nil))),
+            "err" => match args.first() {
+                Some(Value::Text(content)) => Ok(result_err(content)),
+                _ => Err(format!("err() needs a message string at line {line}")),
+            },
+            "is_ok" | "is_err" => match args.first() {
+                Some(Value::Map(map)) => {
+                    let map = map.borrow();
+                    let flag = match map.get("ok") {
+                        Some(Value::Bool(flag)) => flag,
+                        _ => return Err(format!("{name}() needs a result at line {line}")),
+                    };
+                    Ok(Value::Bool(if name == "is_ok" { flag } else { !flag }))
+                }
+                _ => Err(format!("{name}() needs a result at line {line}")),
+            },
+            "unwrap" => match args.first() {
+                Some(Value::Map(map)) => {
+                    let map = map.borrow();
+                    match map.get("ok") {
+                        Some(Value::Bool(true)) => Ok(map.get("value").unwrap_or(Value::Nil)),
+                        Some(Value::Bool(false)) => Err(format!(
+                            "unwrap() on an error: {} at line {line}",
+                            format_value(&map.get("error").unwrap_or(Value::Nil))
+                        )),
+                        _ => Err(format!("unwrap() needs a result at line {line}")),
+                    }
+                }
+                _ => Err(format!("unwrap() needs a result at line {line}")),
+            },
+            "unwrap_or" => match args.first() {
+                Some(Value::Map(map)) => {
+                    let map = map.borrow();
+                    match map.get("ok") {
+                        Some(Value::Bool(true)) => Ok(map.get("value").unwrap_or(Value::Nil)),
+                        Some(Value::Bool(false)) => Ok(args.get(1).cloned().unwrap_or(Value::Nil)),
+                        _ => Err(format!("unwrap_or() needs a result at line {line}")),
+                    }
+                }
+                _ => Err(format!("unwrap_or() needs a result at line {line}")),
+            },
+            "error_of" => match args.first() {
+                Some(Value::Map(map)) => {
+                    let map = map.borrow();
+                    match map.get("ok") {
+                        Some(Value::Bool(true)) => Ok(Value::Nil),
+                        Some(Value::Bool(false)) => Ok(map.get("error").unwrap_or(Value::Nil)),
+                        _ => Err(format!("error_of() needs a result at line {line}")),
+                    }
+                }
+                _ => Err(format!("error_of() needs a result at line {line}")),
+            },
+            "gc" => Ok(Value::Number(0.0)),
+            "heap_stats" => Ok(map_value(vec![
+                ("live".to_string(), Value::Number(0.0)),
+                ("collections".to_string(), Value::Number(0.0)),
+                ("allocated".to_string(), Value::Number(0.0)),
+            ])),
+            "args" => Ok(list(Vec::new())),
+            "sleep" => {
+                let milliseconds = needs_number("sleep", args, 0, line)?;
+                if milliseconds < 0.0 {
+                    return Err(format!("sleep() needs a number of milliseconds at line {line}"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(milliseconds as u64));
+                Ok(Value::Nil)
+            }
+            other => Err(no_host(other, line)),
+        }
+    }
+}
+
+fn response(status: f64, body: &str, content_type: &str) -> Value {
+    map_value(vec![
+        ("status".to_string(), Value::Number(status)),
+        ("body".to_string(), text(body)),
+        ("type".to_string(), text(content_type)),
+    ])
+}
+
+fn from_json(value: &crate::json::Json) -> Value {
+    use crate::json::Json;
+    match value {
+        Json::Null => Value::Nil,
+        Json::Bool(flag) => Value::Bool(*flag),
+        Json::Number(number) => Value::Number(*number),
+        Json::Text(content) => text(content),
+        Json::Array(items) => list(items.iter().map(from_json).collect()),
+        Json::Object(entries) => {
+            let mut map = MapValue::new();
+            for (key, item) in entries {
+                map.set(key.clone(), from_json(item));
+            }
+            Value::Map(Rc::new(RefCell::new(map)))
+        }
+    }
+}
+
+fn to_json(value: &Value) -> crate::json::Json {
+    use crate::json::Json;
+    match value {
+        Value::Nil => Json::Null,
+        Value::Bool(flag) => Json::Bool(*flag),
+        Value::Number(number) => Json::Number(*number),
+        Value::Text(content) => Json::Text(content.to_string()),
+        Value::List(items) => Json::Array(items.borrow().iter().map(to_json).collect()),
+        Value::Map(map) => Json::Object(
+            map.borrow()
+                .entries
+                .iter()
+                .map(|(key, item)| (key.clone(), to_json(item)))
+                .collect(),
+        ),
+        other => Json::Text(format_value(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bytecode;
+
+    fn execute(source: &str) -> Result<Vec<String>, String> {
+        let program = bytecode::decode(source)?;
+        run(program, 1_000_000)
+    }
+
+    #[test]
+    fn prints_a_constant() {
+        let output = execute("{\"code\":[[\"CONST\",0],[\"PRINT\",null],[\"HALT\",null]],\"constants\":[\"hello\"],\"lines\":[1,1,1]}")
+            .expect("the program runs");
+        assert_eq!(output, vec!["hello".to_string()]);
+    }
+
+    #[test]
+    fn adds_numbers_and_calls_a_function() {
+        let text = "{\"code\":[[\"CLOSURE\",0],[\"CONST\",1],[\"CALL\",1],[\"PRINT\",null],[\"HALT\",null]],\"constants\":[{\"name\":\"double\",\"arity\":1,\"params\":[\"n\"],\"code\":[[\"GET\",2],[\"CONST\",3],[\"MUL\",null],[\"RETURN\",null]],\"lines\":[1,1,1,1]},21,\"n\",2],\"lines\":[1,1,1,1,1]}";
+        let output = execute(text).expect("the program runs");
+        assert_eq!(output, vec!["42".to_string()]);
+    }
+
+    #[test]
+    fn keeps_maps_in_the_order_they_were_built() {
+        let text = "{\"code\":[[\"CONST\",0],[\"CONST\",1],[\"CONST\",2],[\"CONST\",3],[\"BUILD_MAP\",2],[\"PRINT\",null],[\"HALT\",null]],\"constants\":[\"b\",1,\"a\",2],\"lines\":[1,1,1,1,1,1,1]}";
+        let output = execute(text).expect("the program runs");
+        assert_eq!(output, vec!["{b: 1, a: 2}".to_string()]);
+    }
+}
