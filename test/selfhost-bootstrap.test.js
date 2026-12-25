@@ -54,7 +54,7 @@ test("the compiler compiles itself to a fixed point", () => {
 test("the compiler built by itself compiles every program in the repo exactly as the reference does", () => {
   const stage0 = compileModules(loadModules(compiler));
   const stage1 = runCompiler(stage0, compiler).bytecode;
-  const files = ["examples", "lib", "selfhost", "bench/moss", "test/fixtures"].flatMap(sourcesIn).sort();
+  const files = ["examples", "lib", "selfhost", "bench/moss", "test/fixtures"].flatMap(sourcesIn).map((file) => resolve(file)).sort();
   assert.ok(files.length >= 60);
   for (const file of files) {
     const mine = runCompiler(JSON.parse(JSON.stringify(stage1)), file);

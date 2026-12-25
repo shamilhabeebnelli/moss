@@ -42,7 +42,7 @@ const reference = (file) => {
 };
 
 test("the compiler in moss links and compiles every source in the repo exactly as the loader does", () => {
-  const files = ["examples", "lib", "selfhost", "bench/moss", "test/fixtures"].flatMap(sourcesIn).sort();
+  const files = ["examples", "lib", "selfhost", "bench/moss", "test/fixtures"].flatMap(sourcesIn).map((file) => resolve(file)).sort();
   assert.ok(files.length >= 60);
   const found = compiled(files);
   assert.deepEqual(found.map(({ file }) => file), files);

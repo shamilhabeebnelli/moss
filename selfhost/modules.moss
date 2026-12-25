@@ -141,10 +141,10 @@ fn absorb(graph, owner, unit, directory, from_path) -> result<any> {
   return ok(nil);
 }
 
-fn read_source(path) -> result<string> {
+fn read_source(path, line) -> result<string> {
   let source = read_file(path);
   if (is_err(source)) {
-    return err("cannot read " + path + ": " + error_of(source));
+    return err("cannot read " + path + ": " + error_of(source) + at_line(line));
   }
   return source;
 }
@@ -155,7 +155,7 @@ fn inline_file(graph, owner, path, line) -> result<any> {
     return ok(nil);
   }
   graph.used[target] = true;
-  let tree = parser.parse(read_source(target)?)?;
+  let tree = parser.parse(read_source(target, line)?)?;
   return absorb(graph, owner, tree, dirname(target), target);
 }
 
@@ -168,7 +168,7 @@ fn load_file(graph, path, from, line) -> result<any> {
     return ok(graph.by_path[absolute]);
   }
   graph.visiting[absolute] = true;
-  let tree = parser.parse(read_source(absolute)?)?;
+  let tree = parser.parse(read_source(absolute, line)?)?;
   let name = declared_name(absolute, tree);
   if (has(graph.by_name, name)) {
     return err("two modules are both called " + name + at_line(line));

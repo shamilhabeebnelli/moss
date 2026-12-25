@@ -8,6 +8,14 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**One wording for a file that cannot be read**
+
+- The compiler in moss now names a file it cannot read the way the reference does: the resolved absolute path
+  and the line, instead of the path as written and no line. A program that hits a bad `use` sees the same
+  sentence on both compilers.
+- The parity tests pass the same absolute paths to both compilers, which is what the comparison always meant:
+  the reference was being handed a resolved path and the self-hosted one a relative one.
+
 **The calls with a time limit of their own on the Rust engine**
 
 - `http_get_bytes_for(url, headers, timeout_ms)` and `http_post_bytes_for(url, headers, bytes, timeout_ms)`
