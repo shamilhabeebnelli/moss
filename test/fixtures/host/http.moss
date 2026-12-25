@@ -19,6 +19,16 @@ fn run() {
   print base64_encode(raw.body);
   print str(bytes_len(raw.body));
 
+  let budgeted = http_get_bytes_for(base + "/bytes", nil, 5000)?;
+  print base64_encode(budgeted.body);
+  print str(bytes_len(budgeted.body));
+
+  let posted_bytes = http_post_bytes_for(base + "/echo", nil, bytes_from_text("bytes in a body"), 5000)?;
+  print base64_encode(posted_bytes.body);
+
+  let too_small = http_get_bytes_for(base + "/bytes", nil, 10);
+  print "budget: " + error_of(too_small);
+
   let missing = http_get(base + "/missing", nil)?;
   print missing.status;
   print missing.body;

@@ -366,18 +366,19 @@ Telegram client with `getUpdates`, `sendMessage` and a command handler, and
 Two things to know: the call blocks until the answer is back, which is fine inside a server because it
 only blocks that worker, and on the JavaScript engine each call starts a helper process, so there are a few
 tens of milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
-reuse, and the only timeout is the default 65 seconds.
+reuse, and the timeout is the default 65 seconds unless a `_for` call passes its own.
 
 ## Two engines
 
 There are two implementations of the language in this repository. `src/` is the reference, in
-JavaScript, and it is the one with modules, the checker, results, the collector, the worker pool and the
-HTTP client. `rust/` is a Rust engine with its own lexer, parser and interpreter; `cargo build --release
---manifest-path rust/Cargo.toml` builds it, and `node --test test/rust.test.js` runs the same programs
-through both and refuses to pass unless they print the same thing. The Rust engine has modules, imports,
-result values, `?`, a type checker and its own collector now; it does not yet have the worker pool, HTTP or
-the Telegram client, and the parity test names what it skips. The Rust checker refuses the same programs the
-reference checker refuses, with the same reasons, though not yet with the line number.
+JavaScript, and it is the one with the module system, the checker, the collector and the worker pool. `rust/`
+is a Rust engine with its own lexer, parser and interpreter; `cargo build --release --manifest-path
+rust/Cargo.toml` builds it, and `node --test test/rust.test.js` runs the same programs through both and
+refuses to pass unless they print the same thing. Both engines have modules, imports, result values, `?`, a
+type checker, their own collector, bytes and base64, compression, the file host, processes, plain and secure
+http, and the server; the parity tests run the same programs on both and compare the answers byte for byte.
+The Rust checker refuses the same programs the reference checker refuses, with the same reasons, though not
+yet with the line number.
 
 ## Speed, measured
 
