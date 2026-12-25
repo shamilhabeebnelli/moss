@@ -26,10 +26,14 @@ both engines and compares the output line by line. The Rust engine has the file 
 `remove_file`, `rename_file` and `file_size`, plus bytes with `base64_encode` and `base64_decode`, the
 compression calls `inflate`, `deflate` and `deflate_raw`, the web calls `http_get`, `http_post`,
 `http_get_bytes` and `http_post_bytes`, `serve`, `args()` and `run()`, all with the result values and the
-error text the JavaScript host gives. What it does not have yet is `https`: the Rust engine speaks plain
-http over its own sockets and has no TLS, because a TLS client without crates means writing a cipher suite
-by hand. Asking for it gives a clear error naming it, so this is not yet a moss with no JavaScript
-anywhere.
+error text the JavaScript host gives. and it speaks https as well as http. That makes it a moss with no JavaScript in it anywhere: a
+program that talks to the web, compresses, reads files and serves runs on the Rust engine alone.
+
+https is the one place where the engine is not written from scratch, and it is worth saying plainly
+rather than burying. TLS is `rustls` with the `ring` provider and `webpki-roots` for the trust store:
+two crates, 28 packages in the lock file, a binary that goes from 1.0 MB to 2.4 MB, and a cold build
+that goes from nine seconds to twenty-eight. A cipher suite written by hand would be a liability, not
+an achievement. The dependencies are gated to non-wasm targets, so the browser build still has none.
 
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.

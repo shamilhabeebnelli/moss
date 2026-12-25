@@ -1,0 +1,11 @@
+fn run() {
+  let answer = http_get("https://example.com/", nil)?;
+  print answer.status;
+  print str(bytes_len(bytes_from_text(answer.body)));
+  print contains(answer.body, "Example Domain");
+  let expired = http_get("https://expired.badssl.com/", nil);
+  print "expired rejected: " + str(is_err(expired));
+  return "done";
+}
+
+print run();
