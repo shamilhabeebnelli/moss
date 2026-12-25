@@ -8,6 +8,19 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**env and the Telegram client on the Rust engine**
+
+- `env(name)` runs on the Rust engine now, reading the process environment and giving nil for a name that is
+  not set, which is what the JavaScript host gives. Without it the Telegram library could not even find its
+  API base on the Rust side.
+- The Telegram client runs on the Rust engine: `get_updates` and `send_message` over https against the real
+  api, with the same error text as the JavaScript engine ("telegram said: Not Found" for a bad token).
+  `test/https.test.js` now proves it on both engines with a deliberately invalid token, so it never touches a
+  live bot.
+- Found while doing it: rustls reports Telegram's connection close as an unexpected end of stream, because
+  the api hangs up without a TLS close_notify. The reader now treats that as the end of the answer instead of
+  failing a request that had already arrived.
+
 **https on the Rust engine**
 
 - `https://` works on the Rust engine now, through `rustls` with the `ring` provider and `webpki-roots` for

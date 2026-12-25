@@ -1,0 +1,11 @@
+use "lib/telegram.moss";
+
+fn run() {
+  let answer = get_updates("not-a-real-token", 0, 0);
+  print "get_updates: " + error_of(answer);
+  let sent = send_message("not-a-real-token", 1, "hello");
+  print "send_message: " + error_of(sent);
+  return "done";
+}
+
+print run();
