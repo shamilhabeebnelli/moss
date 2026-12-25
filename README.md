@@ -678,9 +678,10 @@ Neither engine writes this in moss: the JavaScript engine calls node's zlib, and
 own `rust/src/zlib.rs`, written by hand because the engine takes no crates. It reads the zlib wrapper or a
 raw stream and covers stored, fixed Huffman and dynamic Huffman blocks, so it opens what node, a PDF or a
 ZIP produced. It writes one fixed Huffman block with a greedy match, which is a real compressor but a
-weaker one than zlib's: the test sentence of 254 bytes comes out at 155 on the Rust engine against 108
-from node, and either engine reads either engine's output, which is what the test asserts byte for byte.
-A dynamic Huffman writer is the next step there, not a rewrite.
+weaker one than zlib's: 245 bytes of repeated sentence come out at 152 on the Rust engine against node's 125,
+and twenty kilobytes of the same come out at 260 against 166, because it writes fixed Huffman codes where
+zlib writes a table fitted to the data. Either engine reads either engine's output, which is what the test
+asserts byte for byte. A dynamic Huffman writer is the next step there, not a rewrite.
 
 ## Serving on the Rust engine
 
