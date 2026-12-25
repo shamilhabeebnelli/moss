@@ -707,8 +707,8 @@ that fails answers 500 with `moss: <the error>` in the body. `test/serve.test.js
 on both engines and checks that every route answers with the same status, the same content type and the
 same bytes, the failing handler included.
 
-What it does not do: one port per program, no TLS, and no chunked request bodies, which is what a browser
-sends when it uploads without a length.
+What it does not do: one port per program, and no TLS on the server side. A request body can arrive with a
+length or chunked, which is what a browser sends when it uploads without one, and both are read.
 
 ## The specification
 

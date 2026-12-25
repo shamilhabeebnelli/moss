@@ -95,14 +95,42 @@ pub fn read_request(stream: &TcpStream) -> Result<Request, String> {
             headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
     }
-    let length = headers
+    let chunked = headers
         .iter()
-        .find(|(name, _)| name == "content-length")
-        .and_then(|(_, value)| value.parse::<usize>().ok())
-        .unwrap_or(0);
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        reader.read_exact(&mut body).map_err(|error| format!("read failed: {error}"))?;
+        .any(|(name, value)| name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked"));
+    let mut body: Vec<u8> = Vec::new();
+    if chunked {
+        loop {
+            let line = read_line(&mut reader)?;
+            let size_text = line.split(';').next().unwrap_or("").trim().to_string();
+            let size = match usize::from_str_radix(&size_text, 16) {
+                Ok(size) => size,
+                Err(_) => return Err("a chunked body has a size that is not a number".to_string()),
+            };
+            if size == 0 {
+                loop {
+                    let trailer = read_line(&mut reader)?;
+                    if trailer.is_empty() {
+                        break;
+                    }
+                }
+                break;
+            }
+            let mut piece = vec![0u8; size];
+            reader.read_exact(&mut piece).map_err(|error| format!("read failed: {error}"))?;
+            body.extend_from_slice(&piece);
+            let _ = read_line(&mut reader)?;
+        }
+    } else {
+        let length = headers
+            .iter()
+            .find(|(name, _)| name == "content-length")
+            .and_then(|(_, value)| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        body = vec![0u8; length];
+        if length > 0 {
+            reader.read_exact(&mut body).map_err(|error| format!("read failed: {error}"))?;
+        }
     }
     Ok(Request { method, path, query, headers, body: String::from_utf8_lossy(&body).to_string() })
 }
