@@ -321,42 +321,89 @@ fn hash_at(data: &[u8], at: usize) -> usize {
     ((one << 10) ^ (two << 5) ^ three) & 0x7fff
 }
 
+struct Chain {
+    head: Vec<usize>,
+    previous: Vec<usize>,
+}
+
+const CHAIN_DEPTH: usize = 24;
+
+impl Chain {
+    fn new() -> Chain {
+        Chain { head: vec![usize::MAX; 0x8000], previous: Vec::new() }
+    }
+
+    fn insert(&mut self, data: &[u8], at: usize) {
+        if at + 2 >= data.len() {
+            return;
+        }
+        while self.previous.len() <= at {
+            self.previous.push(usize::MAX);
+        }
+        let key = hash_at(data, at);
+        self.previous[at] = self.head[key];
+        self.head[key] = at;
+    }
+
+    fn best(&self, data: &[u8], at: usize) -> (usize, usize) {
+        if at + 2 >= data.len() {
+            return (0, 0);
+        }
+        let mut length = 0usize;
+        let mut distance = 0usize;
+        let mut candidate = self.head[hash_at(data, at)];
+        let mut steps = 0usize;
+        while candidate != usize::MAX && at > candidate && at - candidate <= 32768 && steps < CHAIN_DEPTH {
+            let mut found = 0usize;
+            while found < 258 && at + found < data.len() && data[candidate + found] == data[at + found] {
+                found += 1;
+            }
+            if found > length {
+                length = found;
+                distance = at - candidate;
+                if length >= 258 {
+                    break;
+                }
+            }
+            candidate = self.previous.get(candidate).copied().unwrap_or(usize::MAX);
+            steps += 1;
+        }
+        if length >= 3 {
+            (length, distance)
+        } else {
+            (0, 0)
+        }
+    }
+}
+
 fn deflate_body(data: &[u8]) -> Vec<u8> {
     let mut writer = Writer::new();
     writer.bits_low_first(1, 1);
     writer.bits_low_first(1, 2);
-    let mut table = vec![usize::MAX; 0x8000];
+    let mut chain = Chain::new();
     let mut at = 0usize;
     while at < data.len() {
-        let mut best_length = 0usize;
-        let mut best_distance = 0usize;
-        if at + 2 < data.len() {
-            let key = hash_at(data, at);
-            let candidate = table[key];
-            table[key] = at;
-            if candidate != usize::MAX && at - candidate <= 32768 {
-                let mut length = 0usize;
-                while length < 258 && at + length < data.len() && data[candidate + length] == data[at + length] {
-                    length += 1;
-                }
-                if length >= 3 {
-                    best_length = length;
-                    best_distance = at - candidate;
+        let (length, distance) = chain.best(data, at);
+        if length >= 3 {
+            let mut take = length;
+            if at + 1 < data.len() {
+                let (next_length, _) = chain.best(data, at + 1);
+                if next_length > length {
+                    take = 0;
                 }
             }
-        }
-        if best_length >= 3 {
-            write_match(&mut writer, best_length, best_distance);
-            for offset in 1..best_length {
-                if at + offset + 2 < data.len() {
-                    table[hash_at(data, at + offset)] = at + offset;
+            if take >= 3 {
+                write_match(&mut writer, take, distance);
+                for offset in 0..take {
+                    chain.insert(data, at + offset);
                 }
+                at += take;
+                continue;
             }
-            at += best_length;
-        } else {
-            write_literal(&mut writer, data[at] as u16);
-            at += 1;
         }
+        write_literal(&mut writer, data[at] as u16);
+        chain.insert(data, at);
+        at += 1;
     }
     write_literal(&mut writer, 256);
     writer.finish()
@@ -410,3 +457,4 @@ mod more_tests {
         assert_eq!(inflate(&packed).unwrap(), sample);
     }
 }
+

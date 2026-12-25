@@ -8,6 +8,16 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**Compression gets a search**
+
+- The Rust engine's deflate now looks at up to twenty-four earlier positions with the same three-byte start
+  instead of only the most recent one, and it looks one byte ahead before taking a match, so a longer match
+  one byte later is not lost. On 245 bytes of repeated sentence that is 152 bytes against the 155 the single
+  candidate managed, and on twenty kilobytes it is 260 against 166 from node.
+- It is still fixed Huffman, so the ceiling is the literal coding rather than the search: the remaining gap
+  to zlib is the dynamic Huffman table zlib fits to the data. The README says exactly that instead of
+  implying parity.
+
 **One wording for a file that cannot be read**
 
 - The compiler in moss now names a file it cannot read the way the reference does: the resolved absolute path
