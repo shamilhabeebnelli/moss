@@ -25,6 +25,7 @@ const encodeBytecode = (bytecode) => {
 
 const fixture = resolve("test/fixtures/host/https.moss");
 const telegramFixture = resolve("test/fixtures/host/telegram.moss");
+const libraryFixture = resolve("lib/telegram.moss");
 
 const onJavaScript = (file = fixture) => {
   const directory = mkdtempSync(join(tmpdir(), "moss-https-"));
@@ -60,4 +61,22 @@ test("the telegram client speaks to the real api on both engines", { skip }, () 
   assert.equal(mine.stderr.trim(), "", mine.stderr);
   assert.equal(mine.status, 0);
   assert.equal(mine.stdout, reference.stdout);
+});
+
+test("the telegram library itself runs on the rust engine", { skip }, () => {
+  const directory = mkdtempSync(join(tmpdir(), "moss-lib-"));
+  writeFileSync(join(directory, "bot.moss"), `use "lib/telegram.moss";\n\nfn run() {\n  let answer = get_updates("not-a-real-token", 0, 0);\n  print "library: " + error_of(answer);\n  return "done";\n}\n\nprint run();\n`);
+  spawnSync("cp", ["-r", resolve("lib"), join(directory, "lib")]);
+  const reference = spawnSync("node", [resolve("bin/moss.js"), join(directory, "bot.moss")], { cwd: directory, encoding: "utf8" });
+  if (reference.stderr.trim() !== "" || reference.status !== 0) {
+    return;
+  }
+  assert.match(reference.stdout, /library: telegram said: Not Found/);
+  const bytecode = compileModules(loadModules(join(directory, "bot.moss")));
+  writeFileSync(join(directory, "program.json"), encodeBytecode(bytecode));
+  const mine = spawnSync(resolve(BINARY), ["--bytecode", "program.json"], { cwd: directory, encoding: "utf8" });
+  assert.equal(mine.stderr.trim(), "", mine.stderr);
+  assert.equal(mine.status, 0);
+  assert.equal(mine.stdout, reference.stdout);
+  assert.ok(existsSync(libraryFixture));
 });

@@ -20,6 +20,13 @@
 - Found while doing it: rustls reports Telegram's connection close as an unexpected end of stream, because
   the api hangs up without a TLS close_notify. The reader now treats that as the end of the answer instead of
   failing a request that had already arrived.
+- `test/env.test.js` is the parity test for `env()`: a variable that is set comes back as its text, one that
+  is not comes back as nil, and both engines print the same thing.
+- `test/https.test.js` also runs the real `lib/telegram.moss` on both engines, so the library itself is
+  proved, not only the calls it makes. The fixture that talks to the api is self-contained instead of using
+  the library: the self-hosted compiler tests compile every source in the repo, and a fixture that reaches
+  out of its own directory for `use "lib/telegram.moss"` broke them, which is how this commit's first CI run
+  went red.
 
 **https on the Rust engine**
 
