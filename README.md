@@ -24,9 +24,12 @@ means the same thing on both: the test suite compiles every benchmark and exampl
 both engines and compares the output line by line. The Rust engine has the file host too: `read_file`,
 `write_file`, `append_file`, `read_bytes`, `write_bytes`, `append_bytes`, `list_dir`, `make_dir`,
 `remove_file`, `rename_file` and `file_size`, plus bytes with `base64_encode` and `base64_decode`, the
-compression calls `inflate`, `deflate` and `deflate_raw`, `args()` and `run()`, all with the result values
-the JavaScript host gives. What it does not have yet is `http` and `serve`: asking for one of those on the
-Rust engine gives a clear error naming it, so this is not yet a moss with no JavaScript anywhere.
+compression calls `inflate`, `deflate` and `deflate_raw`, the web calls `http_get`, `http_post`,
+`http_get_bytes` and `http_post_bytes`, `serve`, `args()` and `run()`, all with the result values and the
+error text the JavaScript host gives. What it does not have yet is `https`: the Rust engine speaks plain
+http over its own sockets and has no TLS, because a TLS client without crates means writing a cipher suite
+by hand. Asking for it gives a clear error naming it, so this is not yet a moss with no JavaScript
+anywhere.
 
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
@@ -357,8 +360,8 @@ Telegram client with `getUpdates`, `sendMessage` and a command handler, and
 `examples/telegram_bot.moss` runs it as a long polling bot.
 
 Two things to know: the call blocks until the answer is back, which is fine inside a server because it
-only blocks that worker, and each call starts a helper process, so there are a few tens of
-milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
+only blocks that worker, and on the JavaScript engine each call starts a helper process, so there are a few
+tens of milliseconds of overhead per request. Redirects are not followed, there are no cookies and no connection
 reuse, and the only timeout is the default 65 seconds.
 
 ## Two engines
@@ -674,6 +677,34 @@ weaker one than zlib's: the test sentence of 254 bytes comes out at 155 on the R
 from node, and either engine reads either engine's output, which is what the test asserts byte for byte.
 A dynamic Huffman writer is the next step there, not a rewrite.
 
+## Serving on the Rust engine
+
+`moss-rs --serve program.json` runs a moss program as a web server, the same way `node bin/moss.js --serve
+program.moss` does. The program calls `serve(port, handler)`, the handler takes one request value and gives
+back a response value:
+
+```moss
+fn handle(req) {
+  if (req.path == "/hello") {
+    return { status: 200, body: "hello", type: "text/plain; charset=utf-8" };
+  }
+  return { status: 404, body: "no such page", type: "text/plain; charset=utf-8" };
+}
+
+serve(8080, handle);
+```
+
+The request value holds `method`, `path`, `query`, `headers` and `body`; the response value holds `status`,
+`body`, `type` and, when it sets one, `location`. The Rust engine runs two worker threads by default
+(`--workers N` for more), each with its own copy of the program and its own heap, which is the shape the
+JavaScript engine gives you with its worker pool: a global counter is not shared between them. A handler
+that fails answers 500 with `moss: <the error>` in the body. `test/serve.test.js` runs one server program
+on both engines and checks that every route answers with the same status, the same content type and the
+same bytes, the failing handler included.
+
+What it does not do: one port per program, no TLS, and no chunked request bodies, which is what a browser
+sends when it uploads without a length.
+
 ## The specification
 
 `SPEC.md` is the language reference: the tokens, the grammar with its precedence table, the values and
@@ -706,8 +737,8 @@ code disagree, the code is right and the spec is the bug.
   no way to pass a live list from one request to another worker. No `await` or async in the language, no
   streaming, no TLS yet, no cookies, no sessions, and no uploads beyond a request body read into memory.
   Programs do have an outbound HTTP client (`http_get`, `http_post`) and a Telegram client built on it,
-  but only on the JavaScript engine; the Rust engine has neither, so a program that calls them runs on
-  JavaScript only.
+  on both engines now, over plain http, but `https` and therefore the Telegram client still run on the
+  JavaScript engine only.
 - **Recursion is limited by the engine.** The JavaScript machine keeps its own call frames, so a
   recursive moss function runs a million calls deep without trouble; the Rust engine walks the tree and
   recurses on the Rust stack, so deep recursion there fails with a host stack overflow rather than a

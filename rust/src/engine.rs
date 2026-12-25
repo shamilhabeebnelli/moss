@@ -247,11 +247,21 @@ struct Frame {
     env: EnvRef,
 }
 
+struct State {
+    unit: Rc<Function>,
+    pointer: usize,
+    env: EnvRef,
+    stack: Vec<Value>,
+    frames: Vec<Frame>,
+}
+
 pub struct Machine {
     pub output: Vec<String>,
     pub steps: u64,
     pub max_steps: u64,
     pub argv: Vec<String>,
+    pub serve_calls: Vec<(u16, Value)>,
+    pub serving: bool,
 }
 
 pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
@@ -263,7 +273,7 @@ pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<Stri
 }
 
 pub fn run_with_argv(program: crate::bytecode::Program, max_steps: u64, argv: Vec<String>) -> (Vec<String>, Option<String>) {
-    let mut machine = Machine { output: Vec::new(), steps: 0, max_steps, argv };
+    let mut machine = Machine { output: Vec::new(), steps: 0, max_steps, argv, serve_calls: Vec::new(), serving: false };
     let failure = machine.execute(program.main, program.constants).err();
     (machine.output, failure)
 }
@@ -291,63 +301,72 @@ impl Machine {
     }
 
     fn execute(&mut self, program: Rc<Function>, constants: Rc<Vec<Constant>>) -> Result<(), String> {
-        let globals = Env::new(None);
+        let mut state = State { unit: program, pointer: 0, env: Env::new(None), stack: Vec::new(), frames: Vec::new() };
         for name in BUILTINS {
-            Env::define(&globals, name, Value::Builtin(name));
+            Env::define(&state.env, name, Value::Builtin(name));
         }
-        let mut unit = program;
-        let mut pointer = 0usize;
-        let mut env = globals.clone();
-        let mut stack: Vec<Value> = Vec::new();
-        let mut frames: Vec<Frame> = Vec::new();
-        while pointer < unit.code.len() {
+        self.interpret(&mut state, &constants)
+    }
+
+    fn call_closure(&mut self, closure: Rc<Closure>, args: Vec<Value>, constants: &Rc<Vec<Constant>>) -> Result<Value, String> {
+        let scope = Env::new(Some(closure.env.clone()));
+        for (at, name) in closure.proto.params.iter().enumerate() {
+            Env::define(&scope, name, args.get(at).cloned().unwrap_or(Value::Nil));
+        }
+        let mut state = State { unit: closure.proto.clone(), pointer: 0, env: scope, stack: Vec::new(), frames: Vec::new() };
+        self.interpret(&mut state, constants)?;
+        Ok(state.stack.pop().unwrap_or(Value::Nil))
+    }
+
+    fn interpret(&mut self, state: &mut State, constants: &Rc<Vec<Constant>>) -> Result<(), String> {
+        while state.pointer < state.unit.code.len() {
             self.steps += 1;
             if self.steps > self.max_steps {
-                let line = unit.lines.get(pointer).copied().unwrap_or(0);
+                let line = state.unit.lines.get(state.pointer).copied().unwrap_or(0);
                 return Err(format!("the program ran too long and was stopped at line {line}"));
             }
             let (op, operand) = {
-                let instruction = &unit.code[pointer];
+                let instruction = &state.unit.code[state.pointer];
                 (instruction.op, instruction.operand)
             };
-            let line = unit.lines.get(pointer).copied().unwrap_or(0);
-            pointer += 1;
+            let line = state.unit.lines.get(state.pointer).copied().unwrap_or(0);
+            state.pointer += 1;
             match op {
-                Op::Const => stack.push(Machine::value_at(&constants, operand, line)?),
-                Op::Nil => stack.push(Value::Nil),
-                Op::True => stack.push(Value::Bool(true)),
-                Op::False => stack.push(Value::Bool(false)),
+                Op::Const => state.stack.push(Machine::value_at(&constants, operand, line)?),
+                Op::Nil => state.stack.push(Value::Nil),
+                Op::True => state.stack.push(Value::Bool(true)),
+                Op::False => state.stack.push(Value::Bool(false)),
                 Op::Get => {
                     let name = Machine::name_at(&constants, operand, line)?;
-                    stack.push(Env::get(&env, &name, line)?);
+                    state.stack.push(Env::get(&state.env, &name, line)?);
                 }
                 Op::Set => {
                     let name = Machine::name_at(&constants, operand, line)?;
-                    let value = stack.last().cloned().unwrap_or(Value::Nil);
-                    Env::set(&env, &name, value, line)?;
+                    let value = state.stack.last().cloned().unwrap_or(Value::Nil);
+                    Env::set(&state.env, &name, value, line)?;
                 }
                 Op::Define => {
                     let name = Machine::name_at(&constants, operand, line)?;
-                    let value = stack.pop().unwrap_or(Value::Nil);
-                    Env::define(&env, &name, value);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
+                    Env::define(&state.env, &name, value);
                 }
-                Op::EnterScope => env = Env::new(Some(env.clone())),
+                Op::EnterScope => state.env = Env::new(Some(state.env.clone())),
                 Op::ExitScope => {
-                    let parent = env.borrow().parent.clone();
+                    let parent = state.env.borrow().parent.clone();
                     if let Some(parent) = parent {
-                        env = parent;
+                        state.env = parent;
                     }
                 }
                 Op::Pop => {
-                    stack.pop();
+                    state.stack.pop();
                 }
                 Op::Dup => {
-                    let value = stack.last().cloned().unwrap_or(Value::Nil);
-                    stack.push(value);
+                    let value = state.stack.last().cloned().unwrap_or(Value::Nil);
+                    state.stack.push(value);
                 }
                 Op::Add => {
-                    let right = stack.pop().unwrap_or(Value::Nil);
-                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let right = state.stack.pop().unwrap_or(Value::Nil);
+                    let left = state.stack.pop().unwrap_or(Value::Nil);
                     let answer = match (&left, &right) {
                         (Value::Number(one), Value::Number(two)) => Value::Number(one + two),
                         (Value::List(one), Value::List(two)) => {
@@ -366,11 +385,11 @@ impl Machine {
                             ))
                         }
                     };
-                    stack.push(answer);
+                    state.stack.push(answer);
                 }
                 Op::Sub | Op::Mul | Op::Div | Op::Mod => {
-                    let right = stack.pop().unwrap_or(Value::Nil);
-                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let right = state.stack.pop().unwrap_or(Value::Nil);
+                    let left = state.stack.pop().unwrap_or(Value::Nil);
                     let (one, two) = match (&left, &right) {
                         (Value::Number(one), Value::Number(two)) => (*one, *two),
                         _ => {
@@ -398,28 +417,28 @@ impl Machine {
                             one % two
                         }
                     };
-                    stack.push(Value::Number(answer));
+                    state.stack.push(Value::Number(answer));
                 }
                 Op::Neg => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
                     match value {
-                        Value::Number(number) => stack.push(Value::Number(-number)),
+                        Value::Number(number) => state.stack.push(Value::Number(-number)),
                         other => return Err(format!("cannot negate a {} at line {line}", type_name(&other))),
                     }
                 }
                 Op::Not => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
-                    stack.push(Value::Bool(!truthy(&value)));
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
+                    state.stack.push(Value::Bool(!truthy(&value)));
                 }
                 Op::Eq | Op::Ne => {
-                    let right = stack.pop().unwrap_or(Value::Nil);
-                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let right = state.stack.pop().unwrap_or(Value::Nil);
+                    let left = state.stack.pop().unwrap_or(Value::Nil);
                     let same = equal(&left, &right);
-                    stack.push(Value::Bool(if op == Op::Eq { same } else { !same }));
+                    state.stack.push(Value::Bool(if op == Op::Eq { same } else { !same }));
                 }
                 Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-                    let right = stack.pop().unwrap_or(Value::Nil);
-                    let left = stack.pop().unwrap_or(Value::Nil);
+                    let right = state.stack.pop().unwrap_or(Value::Nil);
+                    let left = state.stack.pop().unwrap_or(Value::Nil);
                     let answer = match (&left, &right) {
                         (Value::Number(one), Value::Number(two)) => compare(op, one.partial_cmp(two)),
                         (Value::Text(one), Value::Text(two)) => compare(op, Some(one.cmp(two))),
@@ -431,30 +450,30 @@ impl Machine {
                             ))
                         }
                     };
-                    stack.push(Value::Bool(answer));
+                    state.stack.push(Value::Bool(answer));
                 }
-                Op::Jump => pointer = operand,
+                Op::Jump => state.pointer = operand,
                 Op::JumpIfFalse => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
                     if !truthy(&value) {
-                        pointer = operand;
+                        state.pointer = operand;
                     }
                 }
                 Op::JumpIfFalseKeep => {
-                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    let value = state.stack.last().cloned().unwrap_or(Value::Nil);
                     if !truthy(&value) {
-                        pointer = operand;
+                        state.pointer = operand;
                     }
                 }
                 Op::JumpIfTrueKeep => {
-                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    let value = state.stack.last().cloned().unwrap_or(Value::Nil);
                     if truthy(&value) {
-                        pointer = operand;
+                        state.pointer = operand;
                     }
                 }
                 Op::Closure => match Machine::constant(&constants, operand, line)? {
                     Constant::Function(proto) => {
-                        stack.push(Value::Function(Rc::new(Closure { proto: proto.clone(), env: env.clone() })));
+                        state.stack.push(Value::Function(Rc::new(Closure { proto: proto.clone(), env: state.env.clone() })));
                     }
                     _ => return Err(format!("closure {operand} is not a function at line {line}")),
                 },
@@ -462,13 +481,13 @@ impl Machine {
                     let count = operand;
                     let mut args = vec![Value::Nil; count];
                     for at in (0..count).rev() {
-                        args[at] = stack.pop().unwrap_or(Value::Nil);
+                        args[at] = state.stack.pop().unwrap_or(Value::Nil);
                     }
-                    let callee = stack.pop().unwrap_or(Value::Nil);
+                    let callee = state.stack.pop().unwrap_or(Value::Nil);
                     match callee {
                         Value::Builtin(name) => {
                             let answer = self.call_builtin(name, &args, line)?;
-                            stack.push(answer);
+                            state.stack.push(answer);
                         }
                         Value::Function(closure) => {
                             if args.len() != closure.proto.arity {
@@ -479,35 +498,35 @@ impl Machine {
                                     args.len()
                                 ));
                             }
-                            frames.push(Frame { unit: unit.clone(), pointer, env: env.clone() });
+                            state.frames.push(Frame { unit: state.unit.clone(), pointer: state.pointer, env: state.env.clone() });
                             let scope = Env::new(Some(closure.env.clone()));
                             for (at, name) in closure.proto.params.iter().enumerate() {
                                 Env::define(&scope, name, args[at].clone());
                             }
-                            env = scope;
-                            unit = closure.proto.clone();
-                            pointer = 0;
+                            state.env = scope;
+                            state.unit = closure.proto.clone();
+                            state.pointer = 0;
                         }
                         other => return Err(format!("cannot call a {} at line {line}", type_name(&other))),
                     }
                 }
                 Op::Return => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
-                    match frames.pop() {
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
+                    match state.frames.pop() {
                         Some(frame) => {
-                            unit = frame.unit;
-                            pointer = frame.pointer;
-                            env = frame.env;
-                            stack.push(value);
+                            state.unit = frame.unit;
+                            state.pointer = frame.pointer;
+                            state.env = frame.env;
+                            state.stack.push(value);
                         }
                         None => {
-                            stack.push(value);
-                            pointer = unit.code.len();
+                            state.stack.push(value);
+                            state.pointer = state.unit.code.len();
                         }
                     }
                 }
                 Op::Try => {
-                    let value = stack.last().cloned().unwrap_or(Value::Nil);
+                    let value = state.stack.last().cloned().unwrap_or(Value::Nil);
                     let (ok, payload) = match &value {
                         Value::Map(map) => {
                             let map = map.borrow();
@@ -519,87 +538,87 @@ impl Machine {
                         _ => return Err(format!("? needs a result value at line {line}")),
                     };
                     if ok {
-                        stack.pop();
-                        stack.push(payload);
+                        state.stack.pop();
+                        state.stack.push(payload);
                     } else {
-                        match frames.pop() {
+                        match state.frames.pop() {
                             Some(frame) => {
-                                unit = frame.unit;
-                                pointer = frame.pointer;
-                                env = frame.env;
-                                stack.pop();
-                                stack.push(value);
+                                state.unit = frame.unit;
+                                state.pointer = frame.pointer;
+                                state.env = frame.env;
+                                state.stack.pop();
+                                state.stack.push(value);
                             }
                             None => {
-                                stack.push(value);
-                                pointer = unit.code.len();
+                                state.stack.push(value);
+                                state.pointer = state.unit.code.len();
                             }
                         }
                     }
                 }
                 Op::Print => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
                     self.output.push(format_value(&value));
                 }
                 Op::BuildList => {
-                    let count = operand.min(stack.len());
-                    let items = stack.split_off(stack.len() - count);
-                    stack.push(list(items));
+                    let count = operand.min(state.stack.len());
+                    let items = state.stack.split_off(state.stack.len() - count);
+                    state.stack.push(list(items));
                 }
                 Op::BuildMap => {
-                    let count = (operand * 2).min(stack.len());
-                    let entries = stack.split_off(stack.len() - count);
+                    let count = (operand * 2).min(state.stack.len());
+                    let entries = state.stack.split_off(state.stack.len() - count);
                     let mut map = MapValue::new();
                     for pair in entries.chunks(2) {
                         if pair.len() == 2 {
                             map.set(key_text(&pair[0]), pair[1].clone());
                         }
                     }
-                    stack.push(Value::Map(Rc::new(RefCell::new(map))));
+                    state.stack.push(Value::Map(Rc::new(RefCell::new(map))));
                 }
                 Op::IndexGet => {
-                    let index = stack.pop().unwrap_or(Value::Nil);
-                    let object = stack.pop().unwrap_or(Value::Nil);
-                    stack.push(index_get(&object, &index, line)?);
+                    let index = state.stack.pop().unwrap_or(Value::Nil);
+                    let object = state.stack.pop().unwrap_or(Value::Nil);
+                    state.stack.push(index_get(&object, &index, line)?);
                 }
                 Op::IndexSet => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
-                    let index = stack.pop().unwrap_or(Value::Nil);
-                    let object = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
+                    let index = state.stack.pop().unwrap_or(Value::Nil);
+                    let object = state.stack.pop().unwrap_or(Value::Nil);
                     index_set(&object, &index, value.clone(), line)?;
-                    stack.push(value);
+                    state.stack.push(value);
                 }
                 Op::GetField => {
                     let name = Machine::name_at(&constants, operand, line)?;
-                    let object = stack.pop().unwrap_or(Value::Nil);
+                    let object = state.stack.pop().unwrap_or(Value::Nil);
                     match object {
-                        Value::Map(map) => stack.push(map.borrow().get(&name).unwrap_or(Value::Nil)),
+                        Value::Map(map) => state.stack.push(map.borrow().get(&name).unwrap_or(Value::Nil)),
                         other => return Err(format!("cannot read .{name} from a {} at line {line}", type_name(&other))),
                     }
                 }
                 Op::SetField => {
                     let name = Machine::name_at(&constants, operand, line)?;
-                    let value = stack.pop().unwrap_or(Value::Nil);
-                    let object = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
+                    let object = state.stack.pop().unwrap_or(Value::Nil);
                     match object {
                         Value::Map(map) => {
                             map.borrow_mut().set(name, value.clone());
-                            stack.push(value);
+                            state.stack.push(value);
                         }
                         other => return Err(format!("cannot set .{name} on a {} at line {line}", type_name(&other))),
                     }
                 }
                 Op::Len => {
-                    let value = stack.pop().unwrap_or(Value::Nil);
+                    let value = state.stack.pop().unwrap_or(Value::Nil);
                     let size = match &value {
                         Value::Text(content) => content.encode_utf16().count(),
                         Value::List(items) => items.borrow().len(),
                         Value::Map(map) => map.borrow().len(),
                         other => return Err(format!("cannot take the length of a {} at line {line}", type_name(other))),
                     };
-                    stack.push(Value::Number(size as f64));
+                    state.stack.push(Value::Number(size as f64));
                 }
-                Op::Halt => pointer = unit.code.len(),
+                Op::Halt => state.pointer = state.unit.code.len(),
             }
         }
         Ok(())
@@ -1279,6 +1298,21 @@ impl Machine {
                 let body = needs_bytes("http_post_bytes", args, 2, line)?;
                 Ok(http_answer(crate::http::request("POST", &url, &headers, Some(body.as_slice()), crate::http::DEFAULT_TIMEOUT_MS), true))
             }
+            "serve" => {
+                if !self.serving {
+                    return Err(format!("serve() needs the moss server: run moss-rs --serve yourprogram.json at line {line}"));
+                }
+                let port = match args.first() {
+                    Some(Value::Number(number)) => *number as u16,
+                    _ => return Err(format!("serve() needs a port number at line {line}")),
+                };
+                let handler = match args.get(1) {
+                    Some(Value::Function(closure)) => Value::Function(closure.clone()),
+                    _ => return Err(format!("serve() needs a handler function at line {line}")),
+                };
+                self.serve_calls.push((port, handler));
+                Ok(Value::Nil)
+            }
             other => Err(no_host(other, line)),
         }
     }
@@ -1331,6 +1365,153 @@ fn http_answer(answer: Result<crate::http::Answer, String>, binary: bool) -> Val
     }
     entries.push(("headers".to_string(), Value::Map(Rc::new(RefCell::new(headers)))));
     result_ok(map_value(entries))
+}
+
+pub fn serve_main(text: &str, argv: Vec<String>, workers: usize) -> Result<(), String> {
+    let program = crate::bytecode::decode(text)?;
+    let mut machine = Machine {
+        output: Vec::new(),
+        steps: 0,
+        max_steps: 500_000_000,
+        argv,
+        serve_calls: Vec::new(),
+        serving: true,
+    };
+    machine.execute(program.main.clone(), program.constants.clone())?;
+    for line in &machine.output {
+        println!("{line}");
+    }
+    if machine.serve_calls.is_empty() {
+        return Err("this program never called serve(), so there is nothing to listen on".to_string());
+    }
+    if machine.serve_calls.len() > 1 {
+        return Err("the rust engine serves one port at a time, and this program called serve() more than once".to_string());
+    }
+    let (port, handler) = machine.serve_calls[0].clone();
+    let handler = match handler {
+        Value::Function(closure) => closure,
+        _ => return Err("serve() needs a handler function".to_string()),
+    };
+    let count = if workers > 0 { workers.min(32) } else { 2 };
+    let listener = std::net::TcpListener::bind(("0.0.0.0", port)).map_err(|error| format!("cannot listen on port {port}: {error}"))?;
+    let listener = std::sync::Arc::new(listener);
+    let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
+    for _ in 1..count {
+        let text = text.to_string();
+        let listener = listener.clone();
+        let sender = sender.clone();
+        std::thread::spawn(move || match worker_machine(&text) {
+            Ok((mut machine, handler, constants)) => {
+                let _ = sender.send(Ok(()));
+                serve_connections(listener, &mut machine, handler, constants);
+            }
+            Err(error) => {
+                let _ = sender.send(Err(error));
+            }
+        });
+    }
+    drop(sender);
+    for _ in 1..count {
+        match receiver.recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(error),
+            Err(_) => break,
+        }
+    }
+    println!("moss: listening on http://localhost:{port} with {count} worker(s)");
+    serve_connections(listener, &mut machine, handler, program.constants.clone());
+    Ok(())
+}
+
+fn worker_machine(text: &str) -> Result<(Machine, Rc<Closure>, Rc<Vec<Constant>>), String> {
+    let program = crate::bytecode::decode(text)?;
+    let mut machine = Machine {
+        output: Vec::new(),
+        steps: 0,
+        max_steps: 500_000_000,
+        argv: Vec::new(),
+        serve_calls: Vec::new(),
+        serving: true,
+    };
+    machine.execute(program.main.clone(), program.constants.clone())?;
+    let handler = match machine.serve_calls.first() {
+        Some((_, value)) => value.clone(),
+        None => return Err("this program never called serve(), so there is nothing to listen on".to_string()),
+    };
+    match handler {
+        Value::Function(closure) => Ok((machine, closure, program.constants.clone())),
+        _ => Err("serve() needs a handler function".to_string()),
+    }
+}
+
+fn serve_connections(listener: std::sync::Arc<std::net::TcpListener>, machine: &mut Machine, handler: Rc<Closure>, constants: Rc<Vec<Constant>>) {
+    for incoming in listener.incoming() {
+        let mut stream = match incoming {
+            Ok(stream) => stream,
+            Err(_) => continue,
+        };
+        let request = match crate::serve::read_request(&stream) {
+            Ok(request) => request,
+            Err(_) => {
+                let _ = crate::serve::write_response(&mut stream, 400, "text/plain; charset=utf-8", None, "moss: the request could not be read");
+                continue;
+            }
+        };
+        let message = request_value(&request);
+        machine.steps = 0;
+        machine.max_steps = 20_000_000;
+        match machine.call_closure(handler.clone(), vec![message], &constants) {
+            Ok(reply) => {
+                let (status, body, content_type, location) = read_reply(&reply);
+                let _ = crate::serve::write_response(&mut stream, status, &content_type, location.as_deref(), &body);
+            }
+            Err(error) => {
+                let _ = crate::serve::write_response(&mut stream, 500, "text/plain; charset=utf-8", None, &format!("moss: {error}"));
+            }
+        }
+    }
+}
+
+fn request_value(request: &crate::serve::Request) -> Value {
+    let mut query = MapValue::new();
+    for (name, value) in &request.query {
+        query.set(name.clone(), text(value));
+    }
+    let mut headers = MapValue::new();
+    for (name, value) in &request.headers {
+        headers.set(name.clone(), text(value));
+    }
+    map_value(vec![
+        ("method".to_string(), text(&request.method)),
+        ("path".to_string(), text(&request.path)),
+        ("query".to_string(), Value::Map(Rc::new(RefCell::new(query)))),
+        ("headers".to_string(), Value::Map(Rc::new(RefCell::new(headers)))),
+        ("body".to_string(), text(&request.body)),
+    ])
+}
+
+fn read_reply(reply: &Value) -> (u16, String, String, Option<String>) {
+    let map = match reply {
+        Value::Map(map) => map.borrow(),
+        _ => return (200, String::new(), "text/html; charset=utf-8".to_string(), None),
+    };
+    let status = match map.get("status") {
+        Some(Value::Number(number)) => number as u16,
+        _ => 200,
+    };
+    let body = match map.get("body") {
+        Some(value) => format_value(&value),
+        None => String::new(),
+    };
+    let content_type = match map.get("type") {
+        Some(Value::Text(content)) => content.to_string(),
+        _ => "text/html; charset=utf-8".to_string(),
+    };
+    let location = match map.get("location") {
+        Some(Value::Text(content)) => Some(content.to_string()),
+        _ => None,
+    };
+    (status, body, content_type, location)
 }
 
 fn needs_bytes(name: &str, args: &[Value], at: usize, line: u32) -> Result<Rc<Vec<u8>>, String> {

@@ -2,6 +2,7 @@ mod ast;
 mod bytecode;
 mod bytes;
 mod http;
+mod serve;
 mod zlib;
 mod engine;
 mod json;
@@ -46,6 +47,21 @@ fn main() -> ExitCode {
             Some(at) => args[at + 1..].to_vec(),
             None => Vec::new(),
         };
+        if args.iter().any(|argument| argument == "--serve") {
+            let workers = args
+                .iter()
+                .position(|argument| argument == "--workers")
+                .and_then(|at| args.get(at + 1))
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(0);
+            return match engine::serve_main(&text, rest, workers) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("moss-rs: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         let (output, failure) = engine::run_with_argv(program, 500_000_000, rest);
         for line in output {
             println!("{line}");

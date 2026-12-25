@@ -1,0 +1,29 @@
+fn handle(req) {
+  if (req.path == "/hello") {
+    let name = "stranger";
+    if (has(req.query, "name")) {
+      name = req.query["name"];
+    }
+    return { status: 200, body: "hello, " + name, type: "text/plain; charset=utf-8" };
+  }
+  if (req.path == "/echo") {
+    return { status: 201, body: req.method + " " + req.body, type: "text/plain; charset=utf-8" };
+  }
+  if (req.path == "/header") {
+    return { status: 200, body: "seen " + req.headers["x-moss"], type: "text/plain; charset=utf-8" };
+  }
+  if (req.path == "/moved") {
+    return { status: 302, body: "", type: "text/plain; charset=utf-8", location: "/hello" };
+  }
+  if (req.path == "/boom") {
+    return unwrap(err("the handler exploded"));
+  }
+  return { status: 404, body: "no such page", type: "text/plain; charset=utf-8" };
+}
+
+fn start() {
+  let port = unwrap(parse_number(bytes_text(read_bytes("port.txt")?)?));
+  serve(port, handle);
+}
+
+start();

@@ -3,6 +3,7 @@ import { loadModules } from "./modules.js";
 import { compileModules } from "./compiler.js";
 import { run, callFunction } from "./vm.js";
 import { requestSync } from "./http.js";
+import { fileHost } from "./host.js";
 
 const handlers = new Map();
 const output = [];
@@ -13,6 +14,7 @@ try {
   const bytecode = compileModules(loadModules(workerData.file));
   run(bytecode, {
     output,
+    ...fileHost([]),
     host: { onServe: (port, handler) => handlers.set(port, handler) },
     maxSteps: 200_000_000,
   });
@@ -31,7 +33,7 @@ parentPort.on("message", (job) => {
     return;
   }
   try {
-    const reply = callFunction(handler, [job.message], { output, http: requestSync, env: (name) => process.env[name], host: { onServe() {} }, maxSteps: 20_000_000 });
+    const reply = callFunction(handler, [job.message], { output, ...fileHost([]), http: requestSync, env: (name) => process.env[name], host: { onServe() {} }, maxSteps: 20_000_000 });
     const read = (key, fallback) => (reply instanceof Map && reply.has(key) ? reply.get(key) : fallback);
     send({
       id: job.id,
