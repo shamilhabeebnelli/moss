@@ -8,6 +8,20 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**Compression on the Rust engine**
+
+- `inflate`, `deflate` and `deflate_raw` run on the Rust engine now, from `rust/src/zlib.rs`, written by
+  hand because the engine takes no crates. `inflate` takes the zlib wrapper or a raw stream and reads
+  stored, fixed Huffman and dynamic Huffman blocks; the tests cover all three, a truncated stream and
+  rubbish.
+- `deflate` writes a zlib wrapper with the Adler-32 check, `deflate_raw` a bare stream, both as one fixed
+  Huffman block over a greedy match. Valid and readable by any inflater, and smaller than the input on
+  ordinary text, but it packs less than node's zlib: 155 bytes against 108 for the test sentence. The
+  README says so rather than implying parity.
+- `test/zlib.test.js` runs the same moss program on both engines and compares the output line by line, and
+  opens each engine's compressed bytes with node's zlib and its raw inflater, so a stream written by
+  either engine is proved readable by the other.
+
 **The Rust engine gets a host**
 
 - Bytes are a value on the Rust engine now: `bytes_from_codes`, `bytes_codes`, `bytes_len`, `bytes_slice`,

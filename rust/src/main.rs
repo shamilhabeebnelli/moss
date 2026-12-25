@@ -1,6 +1,7 @@
 mod ast;
 mod bytecode;
 mod bytes;
+mod zlib;
 mod engine;
 mod json;
 mod checker;

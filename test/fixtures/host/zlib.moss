@@ -1,0 +1,16 @@
+let text = "the quick brown fox jumps over the lazy dog. the quick brown fox jumps over the lazy dog. moss packs the same bytes on both machines, and this sentence repeats so the compressor has something to find. the quick brown fox jumps over the lazy dog.";
+
+fn run() {
+  let data = bytes_from_text(text);
+  let packed = deflate(data)?;
+  let raw = deflate_raw(data)?;
+  print bytes_text(inflate(packed)?)?;
+  print bytes_text(inflate(raw)?)?;
+  print str(bytes_len(packed) < bytes_len(data));
+  print bytes_text(inflate(read_bytes("packed.bin")?)?)?;
+  write_bytes("out.bin", packed)?;
+  write_bytes("out.raw.bin", raw)?;
+  return "done";
+}
+
+print run();

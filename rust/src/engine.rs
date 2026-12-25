@@ -1145,6 +1145,21 @@ impl Machine {
                 Some(other) => Ok(result_err(&format!("base64_decode() needs a string and is given a {} at line {line}", type_name(other)))),
                 None => Ok(result_err("base64_decode() needs a string and is given nil")),
             },
+            "inflate" => {
+                let data = needs_bytes("inflate", args, 0, line)?;
+                match crate::zlib::inflate(&data) {
+                    Ok(out) => Ok(result_ok(Value::Bytes(Rc::new(out)))),
+                    Err(error) => Ok(result_err(&error)),
+                }
+            }
+            "deflate" => {
+                let data = needs_bytes("deflate", args, 0, line)?;
+                Ok(result_ok(Value::Bytes(Rc::new(crate::zlib::deflate(&data)))))
+            }
+            "deflate_raw" => {
+                let data = needs_bytes("deflate_raw", args, 0, line)?;
+                Ok(result_ok(Value::Bytes(Rc::new(crate::zlib::deflate_raw(&data)))))
+            }
             "read_bytes" => {
                 let path = needs_text("read_bytes", args, 0, line)?.to_string();
                 match std::fs::read(&path) {
