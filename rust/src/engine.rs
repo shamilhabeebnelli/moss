@@ -1273,6 +1273,13 @@ impl Machine {
                 }
                 Ok(run_program(&words, budget as u64))
             }
+            "env" => match args.first() {
+                Some(Value::Text(name)) => Ok(match std::env::var(name.as_str()) {
+                    Ok(value) => text(&value),
+                    Err(_) => Value::Nil,
+                }),
+                _ => Err(format!("env() needs a name string at line {line}")),
+            },
             "http_get" => {
                 let url = url_of("http_get", args, line)?;
                 let headers = header_pairs(args.get(1), line)?;

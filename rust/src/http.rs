@@ -230,7 +230,11 @@ fn tls_request(target: &Target, request: &[u8], timeout_ms: u64) -> Result<Vec<u
     let mut stream = rustls::StreamOwned::new(connection, socket);
     stream.write_all(request).map_err(|error| format!("tls write failed: {error}"))?;
     let mut answer = Vec::new();
-    stream.read_to_end(&mut answer).map_err(|error| format!("tls read failed: {error}"))?;
+    match stream.read_to_end(&mut answer) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {}
+        Err(error) => return Err(format!("tls read failed: {error}")),
+    }
     Ok(answer)
 }
 
