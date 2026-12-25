@@ -1,0 +1,34 @@
+fn run() {
+  let lines = split(bytes_text(read_bytes("url.txt")?)?, "\n");
+  let base = trim(lines[0]);
+  let dead = trim(lines[1]);
+
+  let hello = http_get(base + "/hello", nil)?;
+  print hello.status;
+  print hello.body;
+  print hello.headers["x-moss"];
+  print hello.headers["content-type"];
+
+  let chunked = http_get(base + "/chunked", nil)?;
+  print chunked.body;
+
+  let posted = http_post(base + "/echo", "field=value", nil)?;
+  print posted.body;
+
+  let raw = http_get_bytes(base + "/bytes", nil)?;
+  print base64_encode(raw.body);
+  print str(bytes_len(raw.body));
+
+  let missing = http_get(base + "/missing", nil)?;
+  print missing.status;
+  print missing.body;
+
+  let nowhere = http_get(dead + "/", nil);
+  print "refused: " + error_of(nowhere);
+
+  let nowhere_host = http_get("http://moss-does-not-exist.invalid/", nil);
+  print "unknown: " + error_of(nowhere_host);
+  return "done";
+}
+
+print run();

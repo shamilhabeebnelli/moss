@@ -1,6 +1,7 @@
 mod ast;
 mod bytecode;
 mod bytes;
+mod http;
 mod zlib;
 mod engine;
 mod json;
