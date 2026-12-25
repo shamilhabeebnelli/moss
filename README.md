@@ -23,10 +23,10 @@ no parser of its own. The Rust bytecode engine and the JavaScript machine share 
 means the same thing on both: the test suite compiles every benchmark and example, runs the same JSON on
 both engines and compares the output line by line. The Rust engine has the file host too: `read_file`,
 `write_file`, `append_file`, `read_bytes`, `write_bytes`, `append_bytes`, `list_dir`, `make_dir`,
-`remove_file`, `rename_file` and `file_size`, plus bytes with `base64_encode` and `base64_decode`, `args()`
-and `run()`, all with the result values the JavaScript host gives. What it does not have yet is `http`,
-`inflate`, `deflate`, `deflate_raw` and `serve`: asking for one of those on the Rust engine gives a clear
-error naming it, so this is not yet a moss with no JavaScript anywhere.
+`remove_file`, `rename_file` and `file_size`, plus bytes with `base64_encode` and `base64_decode`, the
+compression calls `inflate`, `deflate` and `deflate_raw`, `args()` and `run()`, all with the result values
+the JavaScript host gives. What it does not have yet is `http` and `serve`: asking for one of those on the
+Rust engine gives a clear error naming it, so this is not yet a moss with no JavaScript anywhere.
 
 Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
@@ -666,11 +666,13 @@ print unwrap(bytes_text(plain));
 `deflate(bytes)` writes a zlib wrapper and `deflate_raw(bytes)` writes a raw stream, which is what a ZIP
 entry wants, so a DOCX or a PDF can be written as well as read. All three return results.
 
-This is the host's zlib doing the work, on the JavaScript engine, not a decoder written in moss. A
-correct inflate written by hand is a week of work and a reliable source of subtle bugs, and the language
-does not need its own copy to be useful; what matters is that a moss program can read and write the
-format. The Rust engine has no inflate yet, so a program that uses these runs on the JavaScript engine
-only.
+Neither engine writes this in moss: the JavaScript engine calls node's zlib, and the Rust engine has its
+own `rust/src/zlib.rs`, written by hand because the engine takes no crates. It reads the zlib wrapper or a
+raw stream and covers stored, fixed Huffman and dynamic Huffman blocks, so it opens what node, a PDF or a
+ZIP produced. It writes one fixed Huffman block with a greedy match, which is a real compressor but a
+weaker one than zlib's: the test sentence of 254 bytes comes out at 155 on the Rust engine against 108
+from node, and either engine reads either engine's output, which is what the test asserts byte for byte.
+A dynamic Huffman writer is the next step there, not a rewrite.
 
 ## The specification
 
