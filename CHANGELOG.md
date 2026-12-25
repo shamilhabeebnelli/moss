@@ -8,6 +8,23 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**The web on the Rust engine**
+
+- `http_get`, `http_post`, `http_get_bytes` and `http_post_bytes` run on the Rust engine now, from
+  `rust/src/http.rs`, over `std::net` sockets with no crates: it writes the request, reads the status line
+  and headers, and reads a `content-length` body, a chunked body or a body that ends with the connection.
+- The result is the same shape the JavaScript engine gives, `ok({status, body, headers})` with the headers
+  in lowercase, and the errors carry the same text: a refused connection is
+  `connect ECONNREFUSED 127.0.0.1:9 | code=ECONNREFUSED errno=-111 syscall=connect`, an unknown host is
+  `getaddrinfo ENOTFOUND host | code=ENOTFOUND errno=-3008 syscall=getaddrinfo`, and a slow server ends as
+  `HTTP request exceeded 65000 ms | code=ETIMEDOUT`.
+- `test/http.test.js` starts a local server, runs one moss program against it on both engines and compares
+  the output line by line, including a 404, a chunked body, a POST with its content type and a connection
+  that is refused, so the two clients are proved interchangeable on what a program can observe.
+- Not there yet, and said so in the README: TLS. `https://` is refused on the Rust engine with a clear
+  error, because a TLS client without crates means writing a cipher suite by hand. The `_for` calls that
+  take a time limit of their own are still JavaScript only.
+
 **Compression on the Rust engine**
 
 - `inflate`, `deflate` and `deflate_raw` run on the Rust engine now, from `rust/src/zlib.rs`, written by

@@ -1254,9 +1254,83 @@ impl Machine {
                 }
                 Ok(run_program(&words, budget as u64))
             }
+            "http_get" => {
+                let url = url_of("http_get", args, line)?;
+                let headers = header_pairs(args.get(1), line)?;
+                Ok(http_answer(crate::http::request("GET", &url, &headers, None, crate::http::DEFAULT_TIMEOUT_MS), false))
+            }
+            "http_post" => {
+                let url = url_of("http_post", args, line)?;
+                let body = match args.get(1) {
+                    Some(value) => format_value(value).into_bytes(),
+                    None => return Err(format!("http_post() needs a body at line {line}")),
+                };
+                let headers = header_pairs(args.get(2), line)?;
+                Ok(http_answer(crate::http::request("POST", &url, &headers, Some(&body), crate::http::DEFAULT_TIMEOUT_MS), false))
+            }
+            "http_get_bytes" => {
+                let url = url_of("http_get_bytes", args, line)?;
+                let headers = header_pairs(args.get(1), line)?;
+                Ok(http_answer(crate::http::request("GET", &url, &headers, None, crate::http::DEFAULT_TIMEOUT_MS), true))
+            }
+            "http_post_bytes" => {
+                let url = url_of("http_post_bytes", args, line)?;
+                let headers = header_pairs(args.get(1), line)?;
+                let body = needs_bytes("http_post_bytes", args, 2, line)?;
+                Ok(http_answer(crate::http::request("POST", &url, &headers, Some(body.as_slice()), crate::http::DEFAULT_TIMEOUT_MS), true))
+            }
             other => Err(no_host(other, line)),
         }
     }
+}
+
+fn url_of(name: &str, args: &[Value], line: u32) -> Result<String, String> {
+    match args.first() {
+        Some(Value::Text(content)) => Ok(content.to_string()),
+        Some(other) => Ok(format_value(other)),
+        None => Err(format!("{name}() needs a URL at line {line}")),
+    }
+}
+
+fn header_pairs(value: Option<&Value>, line: u32) -> Result<Vec<(String, String)>, String> {
+    match value {
+        None | Some(Value::Nil) => Ok(Vec::new()),
+        Some(Value::Map(map)) => Ok(map.borrow().entries.iter().map(|(key, item)| (key.clone(), format_value(item))).collect()),
+        Some(_) => Err(format!("http headers must be a map at line {line}")),
+    }
+}
+
+fn http_answer(answer: Result<crate::http::Answer, String>, binary: bool) -> Value {
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(message) => return result_err(&message),
+    };
+    let mut names: Vec<String> = Vec::new();
+    let mut joined: Vec<(String, String)> = Vec::new();
+    for (name, value) in &answer.headers {
+        match names.iter().position(|known| known == name) {
+            Some(at) => {
+                let previous = joined[at].1.clone();
+                joined[at].1 = format!("{previous}, {value}");
+            }
+            None => {
+                names.push(name.clone());
+                joined.push((name.clone(), value.clone()));
+            }
+        }
+    }
+    let mut headers = MapValue::new();
+    for (name, value) in joined {
+        headers.set(name, text(&value));
+    }
+    let mut entries: Vec<(String, Value)> = vec![("status".to_string(), Value::Number(answer.status as f64))];
+    if binary {
+        entries.push(("body".to_string(), Value::Bytes(Rc::new(answer.body))));
+    } else {
+        entries.push(("body".to_string(), text(&String::from_utf8_lossy(&answer.body).to_string())));
+    }
+    entries.push(("headers".to_string(), Value::Map(Rc::new(RefCell::new(headers)))));
+    result_ok(map_value(entries))
 }
 
 fn needs_bytes(name: &str, args: &[Value], at: usize, line: u32) -> Result<Rc<Vec<u8>>, String> {
