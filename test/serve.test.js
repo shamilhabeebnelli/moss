@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadModules } from "../src/modules.js";
@@ -61,6 +62,17 @@ const ask = async (port, path, options = {}) => {
   return { status: answer.status, type: answer.headers.get("content-type"), body: await answer.text() };
 };
 
+const askChunked = (port, path, pieces) => new Promise((done, fail) => {
+  const call = httpRequest({ host: "127.0.0.1", port, path, method: "POST", headers: { "transfer-encoding": "chunked" } }, (response) => {
+    let body = "";
+    response.on("data", (chunk) => { body += chunk; });
+    response.on("end", () => done({ status: response.statusCode, type: response.headers["content-type"], body }));
+  });
+  call.on("error", fail);
+  for (const piece of pieces) call.write(piece);
+  call.end();
+});
+
 const cases = [
   ["a route with a query", "/hello?name=moss", {}],
   ["a post with a body", "/echo", { method: "POST", body: "payload" }],
@@ -79,6 +91,10 @@ test("a served program answers the same on both engines", { skip }, async () => 
       const mine = await ask(onRust.port, path, options);
       assert.deepEqual(mine, reference, name);
     }
+    const chunkedReference = await askChunked(onJavaScript.port, "/echo", ["chunked ", "payload"]);
+    const chunkedMine = await askChunked(onRust.port, "/echo", ["chunked ", "payload"]);
+    assert.deepEqual(chunkedMine, chunkedReference, "a chunked request body");
+    assert.match(chunkedMine.body, /POST chunked payload/);
   } finally {
     onJavaScript.stop();
     onRust.stop();

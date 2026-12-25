@@ -69,7 +69,10 @@
 - Found while doing it, and fixed: a served program on the JavaScript engine could not read a file, because
   the worker's host had only `onServe` and none of the file builtins. `src/server-worker.js` now builds the
   same host the command line does, so a server that reads its configuration from a file works on both engines.
-- Not there yet: one port per program, and no chunked request bodies. The README says so.
+- The server reads a chunked request body as well as one with a length, which is what a browser sends when
+  it uploads without knowing the size. `test/serve.test.js` sends one and compares the answer across the
+  engines.
+- Not there yet: one port per program. The README says so.
 
 **The web on the Rust engine**
 
