@@ -60,6 +60,8 @@ const BUILTIN_TYPES = new Map([
   ["base64_decode", "fn(string) -> result<bytes>"],
   ["http_get_bytes", "fn(string, any) -> result<map<any>>"],
   ["http_post_bytes", "fn(string, any, bytes) -> result<map<any>>"],
+  ["http_post_bytes_for", "fn(string, any, bytes, number) -> result<map<any>>"],
+  ["http_get_bytes_for", "fn(string, any, number) -> result<map<any>>"],
 ]);
 
 class Scope {

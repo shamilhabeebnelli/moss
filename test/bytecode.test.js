@@ -27,7 +27,7 @@ const encodeBytecode = (bytecode) => {
 const unsupported = (path) => {
   const source = readFileSync(path, "utf8");
   if (/heap_stats|gc\(/.test(source)) return "collector";
-  if (/http_get|http_post|env\(|serve\(|serve_routes\(/.test(source)) return "host calls";
+  if (/http_get|http_post|http_get_bytes|http_post_bytes|env\(|serve\(|serve_routes\(/.test(source)) return "host calls";
   if (/read_file|write_file|append_file|read_bytes|write_bytes|append_bytes|list_dir|make_dir|remove_file|rename_file|file_size/.test(source)) return "file calls";
   if (/bytes_from_codes|bytes_from_text|base64_|inflate|deflate|zip/.test(source)) return "bytes calls";
   if (/clock\(|sleep\(|run\(/.test(source)) return "clock and process calls";

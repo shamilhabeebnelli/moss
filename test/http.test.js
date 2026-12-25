@@ -41,6 +41,18 @@ test("a missing page is still a successful call with a 404", () => {
   assert.equal(run(`print(unwrap(http_get("${BASE}/missing", nil)).status);`), "404");
 });
 
+test("a caller can give an upload more than the default time", () => {
+  const source = `
+let body = bytes_from_text("uploaded whole");
+let answer = http_post_bytes_for("${BASE}/echo", nil, body, 120000);
+print(is_ok(answer));
+print(unwrap(bytes_text(unwrap(answer).body)));
+let read = http_get_bytes_for("${BASE}/hello", nil, 120000);
+print(unwrap(bytes_text(unwrap(read).body)));
+`;
+  assert.equal(run(source), "true\nyou sent uploaded whole\nhello from the fixture");
+});
+
 test("a body with characters outside ascii is sent whole", () => {
   const source = `
 let answer = http_post("${BASE}/echo", "clip · 4K × 30fps ✓", nil);

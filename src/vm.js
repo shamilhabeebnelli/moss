@@ -280,6 +280,18 @@ export function createBuiltins(output, host = null, controls = null) {
 
   define("http_post_bytes", 3, (args, line) => asBytesResult(() => needsHttp(line)({ method: "POST", url: String(args[0]), bodyBytes: Buffer.from(bytesOf(args[2], line, "http_post_bytes()")).toString("base64"), headers: headerObject(args[1]), binary: true })));
 
+  define("http_post_bytes_for", 4, (args, line) => asBytesResult(() => {
+    const budget = args[3];
+    if (!isNumber(budget) || budget < 1000) throw new RuntimeError("http_post_bytes_for() needs a time limit in milliseconds, at least 1000", line);
+    return needsHttp(line)({ method: "POST", url: String(args[0]), bodyBytes: Buffer.from(bytesOf(args[2], line, "http_post_bytes_for()")).toString("base64"), headers: headerObject(args[1]), binary: true, timeout: budget });
+  }));
+
+  define("http_get_bytes_for", 3, (args, line) => asBytesResult(() => {
+    const budget = args[2];
+    if (!isNumber(budget) || budget < 1000) throw new RuntimeError("http_get_bytes_for() needs a time limit in milliseconds, at least 1000", line);
+    return needsHttp(line)({ method: "GET", url: String(args[0]), headers: headerObject(args[1]), binary: true, timeout: budget });
+  }));
+
   define("env", 1, (args, line) => {
     const name = String(args[0]);
     if (!envCall) throw new RuntimeError("env() needs the command line: run node bin/moss.js yourfile.moss", line);

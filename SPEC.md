@@ -229,6 +229,8 @@ hanging.
   `headers` and `body` as text. The default timeout is 65 seconds.
 - `http_get_bytes(url, headers)` and `http_post_bytes(url, headers, bytes)` return `result<map<any>>`
   with `status`, `headers` and `body` as bytes, so a download or an upload is not decoded as text.
+- `http_get_bytes_for(url, headers, timeout_ms)` and `http_post_bytes_for(url, headers, bytes,
+  timeout_ms)` are the same with a time limit of the caller's choosing; the default is 65 seconds.
 - `parse_json(text)` returns `result<any>`.
 - `env(name)` reads an environment variable, or `nil` when it is not set.
 

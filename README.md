@@ -333,6 +333,10 @@ slow.
 
 ## Talking to the web
 
+`http_post_bytes_for(url, headers, bytes, timeout_ms)` and `http_get_bytes_for(url, headers, timeout_ms)`
+are the same calls with a time limit of your own, which is what an upload of tens of megabytes needs:
+the default is 65 seconds and a slow link takes longer.
+
 `http_get(url, headers)` and `http_post(url, body, headers)` make a request over HTTPS and give back a
 result: `ok({status, body, headers})` or `err("message")`. `parse_json` turns a body into a value without
 throwing, and `env(name)` reads an environment variable so a token does not have to sit in the source.
