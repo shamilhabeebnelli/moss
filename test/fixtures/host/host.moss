@@ -1,0 +1,75 @@
+fn show(result) {
+  if (is_err(result)) {
+    return "error: " + error_of(result);
+  }
+  return str(unwrap(result));
+}
+
+fn read_text(path) {
+  return bytes_text(read_bytes(path)?)?;
+}
+
+let data = bytes_from_codes([72, 101, 108, 108, 111]);
+
+print len(data);
+
+print str(data);
+
+print bytes_codes(data);
+
+print base64_encode(data);
+
+print show(bytes_text(data));
+
+print show(base64_decode("SGVsbG8="));
+
+print show(base64_decode("not base64!"));
+
+print bytes_len(bytes_slice(data, 1, 4));
+
+print show(bytes_text(bytes_slice(data, 1, 4)));
+
+print bytes_len(bytes_join([data, bytes_from_text("!"), bytes_from_codes([10])]));
+
+print bytes_codes(bytes_join([data, bytes_from_text("!")]));
+
+print show(write_bytes("work/hello.bin", data));
+
+print show(file_size("work/hello.bin"));
+
+print show(read_bytes("work/hello.bin"));
+
+print read_text("work/hello.bin");
+
+print show(append_bytes("work/hello.bin", bytes_from_text("!")));
+
+print read_text("work/hello.bin");
+
+print show(make_dir("work/nested/deeper"));
+
+print show(rename_file("work/hello.bin", "work/nested/hello.bin"));
+
+print show(list_dir("work"));
+
+print show(list_dir("work/nested"));
+
+print show(remove_file("work/nested/hello.bin"));
+
+print show(remove_file("work/nested/hello.bin"));
+
+print show(file_size("work/nested/hello.bin"));
+
+let answer = run(["echo", "from a child"], 5000);
+
+if (is_ok(answer)) {
+  let outcome = unwrap(answer);
+  print outcome.status;
+  print outcome.timed_out;
+  print unwrap_or(bytes_text(outcome.stdout), "<not text>");
+} else {
+  print error_of(answer);
+}
+
+let missing = run(["there-is-no-such-program-here"], 1000);
+
+print is_err(missing);

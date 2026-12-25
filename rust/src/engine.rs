@@ -54,6 +54,7 @@ pub enum Value {
     Bool(bool),
     Number(f64),
     Text(Rc<String>),
+    Bytes(Rc<Vec<u8>>),
     List(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<MapValue>>),
     Function(Rc<Closure>),
@@ -132,6 +133,7 @@ pub fn type_name(value: &Value) -> &'static str {
         Value::Bool(_) => "boolean",
         Value::Number(_) => "number",
         Value::Text(_) => "string",
+        Value::Bytes(_) => "bytes",
         Value::List(_) => "list",
         Value::Map(_) => "map",
         Value::Function(_) | Value::Builtin(_) => "function",
@@ -157,6 +159,7 @@ pub fn format_value(value: &Value) -> String {
         Value::Bool(flag) => if *flag { "true".to_string() } else { "false".to_string() },
         Value::Number(number) => format_number(*number),
         Value::Text(content) => content.to_string(),
+        Value::Bytes(data) => format!("<bytes {}>", data.len()),
         Value::List(items) => {
             let inside: Vec<String> = items.borrow().iter().map(format_value).collect();
             format!("[{}]", inside.join(", "))
@@ -189,6 +192,7 @@ pub fn equal(left: &Value, right: &Value) -> bool {
         (Value::Bool(one), Value::Bool(two)) => one == two,
         (Value::Number(one), Value::Number(two)) => one == two,
         (Value::Text(one), Value::Text(two)) => one == two,
+        (Value::Bytes(one), Value::Bytes(two)) => one == two,
         (Value::List(one), Value::List(two)) => Rc::ptr_eq(one, two),
         (Value::Map(one), Value::Map(two)) => Rc::ptr_eq(one, two),
         (Value::Function(one), Value::Function(two)) => Rc::ptr_eq(one, two),
@@ -224,7 +228,7 @@ pub fn key_text(value: &Value) -> String {
     }
 }
 
-pub const BUILTINS: [&str; 77] = [
+pub const BUILTINS: [&str; 82] = [
     "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
     "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
     "http_get_bytes", "http_post_bytes", "env", "parse_json", "read_file", "write_file", "append_file",
@@ -234,6 +238,7 @@ pub const BUILTINS: [&str; 77] = [
     "trim", "contains", "replace", "slice", "sort", "reverse", "sum", "text", "html", "json",
     "redirect", "status", "query", "clock", "test", "assert_equal", "assert_true", "ok", "err",
     "is_ok", "is_err", "unwrap", "unwrap_or", "error_of", "serve", "gc", "heap_stats",
+    "list_dir", "make_dir", "remove_file", "rename_file", "file_size",
 ];
 
 struct Frame {
@@ -250,13 +255,17 @@ pub struct Machine {
 }
 
 pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
-    run_with_argv(program, max_steps, Vec::new())
+    let (output, failure) = run_with_argv(program, max_steps, Vec::new());
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(output),
+    }
 }
 
-pub fn run_with_argv(program: crate::bytecode::Program, max_steps: u64, argv: Vec<String>) -> Result<Vec<String>, String> {
+pub fn run_with_argv(program: crate::bytecode::Program, max_steps: u64, argv: Vec<String>) -> (Vec<String>, Option<String>) {
     let mut machine = Machine { output: Vec::new(), steps: 0, max_steps, argv };
-    machine.execute(program.main, program.constants)?;
-    Ok(machine.output)
+    let failure = machine.execute(program.main, program.constants).err();
+    (machine.output, failure)
 }
 
 impl Machine {
@@ -711,6 +720,7 @@ impl Machine {
         match name {
             "len" => match args.first() {
                 Some(Value::Text(content)) => Ok(Value::Number(content.encode_utf16().count() as f64)),
+                Some(Value::Bytes(data)) => Ok(Value::Number(data.len() as f64)),
                 Some(Value::List(items)) => Ok(Value::Number(items.borrow().len() as f64)),
                 Some(Value::Map(map)) => Ok(Value::Number(map.borrow().len() as f64)),
                 Some(other) => Err(format!("len() cannot measure a {} at line {line}", type_name(other))),
@@ -825,6 +835,12 @@ impl Machine {
                     let items = items.borrow();
                     let (from, to) = bounds(items.len(), start, end);
                     Ok(list(items[from..to].to_vec()))
+                }
+                Some(Value::Bytes(data)) => {
+                    let start = needs_number("slice", args, 1, line)?;
+                    let end = needs_number("slice", args, 2, line)?;
+                    let (from, to) = bounds(data.len(), start, end);
+                    Ok(Value::Bytes(Rc::new(data[from..to].to_vec())))
                 }
                 Some(Value::Text(content)) => {
                     let start = needs_number("slice", args, 1, line)?;
@@ -1030,7 +1046,7 @@ impl Machine {
                 let path = needs_text("read_file", args, 0, line)?.to_string();
                 match std::fs::read_to_string(&path) {
                     Ok(contents) => Ok(result_ok(text(&contents))),
-                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
                 }
             }
             "write_file" => {
@@ -1038,7 +1054,7 @@ impl Machine {
                 let contents = format_value(args.get(1).unwrap_or(&Value::Nil));
                 match std::fs::write(&path, contents) {
                     Ok(()) => Ok(result_ok(Value::Nil)),
-                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
                 }
             }
             "append_file" => {
@@ -1047,9 +1063,9 @@ impl Machine {
                 match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
                     Ok(mut file) => match std::io::Write::write_all(&mut file, contents.as_bytes()) {
                         Ok(()) => Ok(result_ok(Value::Nil)),
-                        Err(error) => Ok(result_err(&file_error(&error, &path))),
+                        Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
                     },
-                    Err(error) => Ok(result_err(&file_error(&error, &path))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
                 }
             }
             "sleep" => {
@@ -1060,19 +1076,261 @@ impl Machine {
                 std::thread::sleep(std::time::Duration::from_millis(milliseconds as u64));
                 Ok(Value::Nil)
             }
+            "bytes_from_codes" => match args.first() {
+                Some(Value::List(items)) => {
+                    let items = items.borrow();
+                    let mut data = Vec::with_capacity(items.len());
+                    for (index, item) in items.iter().enumerate() {
+                        match item {
+                            Value::Number(number) if number.fract() == 0.0 && *number >= 0.0 && *number <= 255.0 => data.push(*number as u8),
+                            other => {
+                                return Err(format!(
+                                    "bytes_from_codes() needs whole numbers from 0 to 255, and item {} is {} at line {line}",
+                                    index + 1,
+                                    format_value(other)
+                                ))
+                            }
+                        }
+                    }
+                    Ok(Value::Bytes(Rc::new(data)))
+                }
+                _ => Err(format!("bytes_from_codes() needs a list of numbers at line {line}")),
+            },
+            "bytes_codes" => {
+                let data = needs_bytes("bytes_codes", args, 0, line)?;
+                Ok(list(data.iter().map(|byte| Value::Number(*byte as f64)).collect()))
+            }
+            "bytes_len" => Ok(Value::Number(needs_bytes("bytes_len", args, 0, line)?.len() as f64)),
+            "bytes_slice" => {
+                let data = needs_bytes("bytes_slice", args, 0, line)?;
+                let start = needs_number("bytes_slice", args, 1, line)?;
+                let end = needs_number("bytes_slice", args, 2, line)?;
+                let (from, to) = bounds(data.len(), start, end);
+                Ok(Value::Bytes(Rc::new(data[from..to].to_vec())))
+            }
+            "bytes_join" => match args.first() {
+                Some(Value::List(items)) => {
+                    let items = items.borrow();
+                    let mut data = Vec::new();
+                    for item in items.iter() {
+                        match item {
+                            Value::Bytes(part) => data.extend(part.iter().copied()),
+                            other => return Err(format!("bytes_join() needs bytes and is given a {} at line {line}", type_name(other))),
+                        }
+                    }
+                    Ok(Value::Bytes(Rc::new(data)))
+                }
+                _ => Err(format!("bytes_join() needs a list of bytes at line {line}")),
+            },
+            "bytes_from_text" => {
+                let content = needs_text("bytes_from_text", args, 0, line)?;
+                Ok(Value::Bytes(Rc::new(content.as_bytes().to_vec())))
+            }
+            "bytes_text" => {
+                let data = needs_bytes("bytes_text", args, 0, line)?;
+                match std::str::from_utf8(&data) {
+                    Ok(content) => Ok(result_ok(text(content))),
+                    Err(_) => Ok(result_err("bytes_text() was given bytes that are not utf-8")),
+                }
+            }
+            "base64_encode" => {
+                let data = needs_bytes("base64_encode", args, 0, line)?;
+                Ok(text(&crate::bytes::encode(&data)))
+            }
+            "base64_decode" => match args.first() {
+                Some(Value::Text(content)) => match crate::bytes::decode(content) {
+                    Some(data) => Ok(result_ok(Value::Bytes(Rc::new(data)))),
+                    None => Ok(result_err("base64_decode() was given something that is not base64")),
+                },
+                Some(other) => Ok(result_err(&format!("base64_decode() needs a string and is given a {} at line {line}", type_name(other)))),
+                None => Ok(result_err("base64_decode() needs a string and is given nil")),
+            },
+            "read_bytes" => {
+                let path = needs_text("read_bytes", args, 0, line)?.to_string();
+                match std::fs::read(&path) {
+                    Ok(data) => Ok(result_ok(Value::Bytes(Rc::new(data)))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
+                }
+            }
+            "write_bytes" => {
+                let path = needs_text("write_bytes", args, 0, line)?.to_string();
+                let data = needs_bytes("write_bytes", args, 1, line)?;
+                match std::fs::write(&path, data.as_slice()) {
+                    Ok(()) => Ok(result_ok(Value::Nil)),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
+                }
+            }
+            "append_bytes" => {
+                let path = needs_text("append_bytes", args, 0, line)?.to_string();
+                let data = needs_bytes("append_bytes", args, 1, line)?;
+                match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                    Ok(mut file) => match std::io::Write::write_all(&mut file, data.as_slice()) {
+                        Ok(()) => Ok(result_ok(Value::Nil)),
+                        Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
+                    },
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "open"))),
+                }
+            }
+            "list_dir" => {
+                let path = needs_text("list_dir", args, 0, line)?.to_string();
+                match std::fs::read_dir(&path) {
+                    Ok(entries) => {
+                        let mut names: Vec<String> = entries
+                            .filter_map(|entry| entry.ok())
+                            .map(|entry| entry.file_name().to_string_lossy().to_string())
+                            .collect();
+                        names.sort();
+                        Ok(result_ok(list(names.iter().map(|name| text(name)).collect())))
+                    }
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "scandir"))),
+                }
+            }
+            "make_dir" => {
+                let path = needs_text("make_dir", args, 0, line)?.to_string();
+                match std::fs::create_dir_all(&path) {
+                    Ok(()) => Ok(result_ok(Value::Nil)),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "mkdir"))),
+                }
+            }
+            "remove_file" => {
+                let path = needs_text("remove_file", args, 0, line)?.to_string();
+                match std::fs::remove_file(&path) {
+                    Ok(()) => Ok(result_ok(Value::Nil)),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(result_ok(Value::Nil)),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "unlink"))),
+                }
+            }
+            "rename_file" => {
+                let from = needs_text("rename_file", args, 0, line)?.to_string();
+                let to = needs_text("rename_file", args, 1, line)?.to_string();
+                match std::fs::rename(&from, &to) {
+                    Ok(()) => Ok(result_ok(Value::Nil)),
+                    Err(error) => Ok(result_err(&format!("{}, rename '{}' -> '{}'", describe_io(&error), from, to))),
+                }
+            }
+            "file_size" => {
+                let path = needs_text("file_size", args, 0, line)?.to_string();
+                match std::fs::metadata(&path) {
+                    Ok(metadata) => Ok(result_ok(Value::Number(metadata.len() as f64))),
+                    Err(error) => Ok(result_err(&file_error(&error, &path, "stat"))),
+                }
+            }
+            "run" => {
+                let words = match args.first() {
+                    Some(Value::List(items)) => {
+                        let items = items.borrow();
+                        let mut words = Vec::with_capacity(items.len());
+                        for item in items.iter() {
+                            match item {
+                                Value::Text(word) => words.push(word.to_string()),
+                                _ => return Err(format!("run() needs every word to be a string at line {line}")),
+                            }
+                        }
+                        words
+                    }
+                    _ => return Err(format!("run() needs a list of words to run at line {line}")),
+                };
+                if words.is_empty() {
+                    return Err(format!("run() needs a program to run at line {line}"));
+                }
+                let budget = needs_number("run", args, 1, line)?;
+                if budget < 0.0 {
+                    return Err(format!("run() needs a time limit in milliseconds at line {line}"));
+                }
+                Ok(run_program(&words, budget as u64))
+            }
             other => Err(no_host(other, line)),
         }
     }
 }
 
-fn file_error(error: &std::io::Error, path: &str) -> String {
-    let message = match error.kind() {
+fn needs_bytes(name: &str, args: &[Value], at: usize, line: u32) -> Result<Rc<Vec<u8>>, String> {
+    match args.get(at) {
+        Some(Value::Bytes(data)) => Ok(data.clone()),
+        Some(other) => Err(format!("{name}() needs bytes and is given a {} at line {line}", type_name(other))),
+        None => Err(format!("{name}() needs bytes and is given nil at line {line}")),
+    }
+}
+
+fn run_program(words: &[String], budget_ms: u64) -> Value {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(&words[0]);
+    command.args(&words[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                return result_err(&format!("there is no program at {}", words[0]));
+            }
+            return result_ok(map_value(vec![
+                ("status".to_string(), Value::Number(-1.0)),
+                ("timed_out".to_string(), Value::Bool(false)),
+                ("stdout".to_string(), Value::Bytes(Rc::new(Vec::new()))),
+                ("stderr".to_string(), Value::Bytes(Rc::new(Vec::new()))),
+            ]));
+        }
+    };
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = out_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = err_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let started = std::time::Instant::now();
+    let mut timed_out = false;
+    let mut status = -1.0;
+    loop {
+        match child.try_wait() {
+            Ok(Some(answer)) => {
+                status = answer.code().map(|code| code as f64).unwrap_or(-1.0);
+                break;
+            }
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if started.elapsed().as_millis() as u64 >= budget_ms {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let out = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    if timed_out {
+        status = -1.0;
+    }
+    result_ok(map_value(vec![
+        ("status".to_string(), Value::Number(status)),
+        ("timed_out".to_string(), Value::Bool(timed_out)),
+        ("stdout".to_string(), Value::Bytes(Rc::new(out))),
+        ("stderr".to_string(), Value::Bytes(Rc::new(err))),
+    ]))
+}
+
+fn describe_io(error: &std::io::Error) -> String {
+    match error.kind() {
         std::io::ErrorKind::NotFound => "ENOENT: no such file or directory".to_string(),
         std::io::ErrorKind::PermissionDenied => "EACCES: permission denied".to_string(),
         std::io::ErrorKind::AlreadyExists => "EEXIST: file already exists".to_string(),
         _ => format!("{error}"),
-    };
-    format!("{message}, open '{path}'")
+    }
+}
+
+fn file_error(error: &std::io::Error, path: &str, operation: &str) -> String {
+    format!("{}, {operation} '{path}'", describe_io(error))
 }
 
 fn response(status: f64, body: &str, content_type: &str) -> Value {

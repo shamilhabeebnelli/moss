@@ -1,5 +1,6 @@
 mod ast;
 mod bytecode;
+mod bytes;
 mod engine;
 mod json;
 mod checker;
@@ -43,17 +44,16 @@ fn main() -> ExitCode {
             Some(at) => args[at + 1..].to_vec(),
             None => Vec::new(),
         };
-        return match engine::run_with_argv(program, 500_000_000, rest) {
-            Ok(output) => {
-                for line in output {
-                    println!("{line}");
-                }
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
+        let (output, failure) = engine::run_with_argv(program, 500_000_000, rest);
+        for line in output {
+            println!("{line}");
+        }
+        return match failure {
+            Some(error) => {
                 eprintln!("moss-rs: {error}");
                 ExitCode::FAILURE
             }
+            None => ExitCode::SUCCESS,
         };
     }
     let source = match fs::read_to_string(path) {
