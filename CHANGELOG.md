@@ -8,6 +8,15 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**The calls with a time limit of their own on the Rust engine**
+
+- `http_get_bytes_for(url, headers, timeout_ms)` and `http_post_bytes_for(url, headers, bytes, timeout_ms)`
+  run on the Rust engine now, so the two calls that exist for an upload or a slow link are no longer
+  JavaScript only. A budget under 1000 ms comes back as an error result with the same words the JavaScript
+  engine uses, line number included, instead of stopping the program.
+- `test/http.test.js` covers both: a budgeted GET and a budgeted POST against the local server compared byte
+  for byte across the engines, and the too-small budget checked as an error value.
+
 **env and the Telegram client on the Rust engine**
 
 - `env(name)` runs on the Rust engine now, reading the process environment and giving nil for a name that is

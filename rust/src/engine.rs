@@ -228,10 +228,10 @@ pub fn key_text(value: &Value) -> String {
     }
 }
 
-pub const BUILTINS: [&str; 82] = [
+pub const BUILTINS: [&str; 84] = [
     "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
     "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
-    "http_get_bytes", "http_post_bytes", "env", "parse_json", "read_file", "write_file", "append_file",
+    "http_get_bytes", "http_post_bytes", "http_get_bytes_for", "http_post_bytes_for", "env", "parse_json", "read_file", "write_file", "append_file",
     "inflate", "deflate", "deflate_raw", "read_bytes", "write_bytes", "append_bytes", "args", "run",
     "sleep", "parse_number", "type", "push", "pop", "keys", "has", "split", "join", "upper", "lower",
     "print", "json_parse", "json_stringify", "abs", "floor", "ceil", "round", "sqrt", "min", "max",
@@ -1280,6 +1280,25 @@ impl Machine {
                 }),
                 _ => Err(format!("env() needs a name string at line {line}")),
             },
+            "http_get_bytes_for" => {
+                let url = url_of("http_get_bytes_for", args, line)?;
+                let headers = header_pairs(args.get(1), line)?;
+                let budget = match budget_of("http_get_bytes_for", args, 2, line) {
+                    Ok(budget) => budget,
+                    Err(message) => return Ok(result_err(&message)),
+                };
+                Ok(http_answer(crate::http::request("GET", &url, &headers, None, budget), true))
+            }
+            "http_post_bytes_for" => {
+                let url = url_of("http_post_bytes_for", args, line)?;
+                let headers = header_pairs(args.get(1), line)?;
+                let body = needs_bytes("http_post_bytes_for", args, 2, line)?;
+                let budget = match budget_of("http_post_bytes_for", args, 3, line) {
+                    Ok(budget) => budget,
+                    Err(message) => return Ok(result_err(&message)),
+                };
+                Ok(http_answer(crate::http::request("POST", &url, &headers, Some(body.as_slice()), budget), true))
+            }
             "http_get" => {
                 let url = url_of("http_get", args, line)?;
                 let headers = header_pairs(args.get(1), line)?;
@@ -1330,6 +1349,13 @@ fn url_of(name: &str, args: &[Value], line: u32) -> Result<String, String> {
         Some(Value::Text(content)) => Ok(content.to_string()),
         Some(other) => Ok(format_value(other)),
         None => Err(format!("{name}() needs a URL at line {line}")),
+    }
+}
+
+fn budget_of(name: &str, args: &[Value], at: usize, line: u32) -> Result<u64, String> {
+    match args.get(at) {
+        Some(Value::Number(number)) if *number >= 1000.0 => Ok(*number as u64),
+        _ => Err(format!("{name}() needs a time limit in milliseconds, at least 1000 at line {line}")),
     }
 }
 
