@@ -378,7 +378,8 @@ refuses to pass unless they print the same thing. Both engines have modules, imp
 type checker, their own collector, bytes and base64, compression, the file host, processes, plain and secure
 http, and the server; the parity tests run the same programs on both and compare the answers byte for byte.
 The Rust checker refuses the same programs the reference checker refuses, with the same reasons, though not
-yet with the line number.
+yet with the line number. `rust/LIMITS.md` is the one place that lists what the Rust engine still cannot do,
+measured against the reference rather than against an ideal.
 
 ## Speed, measured
 
