@@ -12,6 +12,7 @@ pub struct Answer {
 
 #[derive(Debug)]
 struct Target {
+    secure: bool,
     host: String,
     port: u16,
     path: String,
@@ -22,14 +23,12 @@ fn bad_url() -> String {
 }
 
 fn target_of(url: &str) -> Result<Target, String> {
-    let rest = match url.strip_prefix("http://") {
-        Some(rest) => rest,
-        None => {
-            if url.starts_with("https://") {
-                return Err("the rust engine speaks http, not https: tls needs a crypto library and this engine takes no crates".to_string());
-            }
-            return Err(bad_url());
-        }
+    let (rest, secure) = match url.strip_prefix("http://") {
+        Some(rest) => (rest, false),
+        None => match url.strip_prefix("https://") {
+            Some(rest) => (rest, true),
+            None => return Err(bad_url()),
+        },
     };
     let (authority, path) = match rest.find('/') {
         Some(at) => (&rest[..at], &rest[at..]),
@@ -43,12 +42,12 @@ fn target_of(url: &str) -> Result<Target, String> {
             Ok(port) => (host.to_string(), port),
             Err(_) => return Err(bad_url()),
         },
-        None => (authority.to_string(), 80),
+        None => (authority.to_string(), if secure { 443 } else { 80 }),
     };
     if host.is_empty() {
         return Err(bad_url());
     }
-    Ok(Target { host, port, path: path.to_string() })
+    Ok(Target { secure, host, port, path: path.to_string() })
 }
 
 fn code_of(error: &std::io::Error) -> String {
@@ -213,6 +212,76 @@ fn header_value(headers: &[(String, String)], name: &str) -> Option<String> {
     found
 }
 
+fn tls_request(target: &Target, request: &[u8], timeout_ms: u64) -> Result<Vec<u8>, String> {
+    use rustls::pki_types::ServerName;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = ServerName::try_from(target.host.clone()).map_err(|_| "that host name is not one tls can ask for".to_string())?;
+    let connection = rustls::ClientConnection::new(std::sync::Arc::new(config), name).map_err(|error| format!("tls refused the connection: {error}"))?;
+    let socket = std::net::TcpStream::connect((target.host.as_str(), target.port)).map_err(|error| {
+        let code = code_of(&error);
+        format!("connect {code} {}:{} | code={code} errno={} syscall=connect", target.host, target.port, errno_of(&error))
+    })?;
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(timeout_ms)));
+    let _ = socket.set_write_timeout(Some(Duration::from_millis(timeout_ms)));
+    let mut stream = rustls::StreamOwned::new(connection, socket);
+    stream.write_all(request).map_err(|error| format!("tls write failed: {error}"))?;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).map_err(|error| format!("tls read failed: {error}"))?;
+    Ok(answer)
+}
+
+
+fn parse_answer(bytes: &[u8], timeout_ms: u64) -> Result<Answer, String> {
+    let split = match bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+        Some(at) => at,
+        None => return Err("the response ended before its headers did | code=ECONNRESET".to_string()),
+    };
+    let (status_line, headers) = split_head(&bytes[..split + 4]);
+    let status = match status_line.split_whitespace().nth(1).and_then(|code| code.parse::<u16>().ok()) {
+        Some(status) => status,
+        None => return Err("the response does not start with a status line".to_string()),
+    };
+    let rest = &bytes[split + 4..];
+    let chunked = match header_value(&headers, "transfer-encoding") {
+        Some(value) => value.to_ascii_lowercase().contains("chunked"),
+        None => false,
+    };
+    let body = if chunked {
+        let mut out = Vec::new();
+        let mut at = 0usize;
+        loop {
+            let end = match rest[at..].windows(2).position(|window| window == b"\r\n") {
+                Some(offset) => at + offset,
+                None => return Err("a chunked body ended early | code=ECONNRESET".to_string()),
+            };
+            let line = String::from_utf8_lossy(&rest[at..end]).to_string();
+            let size_text = line.split(';').next().unwrap_or("").trim().to_string();
+            let size = match usize::from_str_radix(&size_text, 16) {
+                Ok(size) => size,
+                Err(_) => return Err("a chunked body has a size that is not a number".to_string()),
+            };
+            at = end + 2;
+            if size == 0 {
+                break;
+            }
+            let take = size.min(rest.len().saturating_sub(at));
+            out.extend_from_slice(&rest[at..at + take]);
+            at += take + 2;
+        }
+        out
+    } else if let Some(length) = header_value(&headers, "content-length").and_then(|value| value.parse::<usize>().ok()) {
+        rest[..length.min(rest.len())].to_vec()
+    } else {
+        let _ = timeout_ms;
+        rest.to_vec()
+    };
+    Ok(Answer { status, headers, body })
+}
+
 pub fn request(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, timeout_ms: u64) -> Result<Answer, String> {
     let target = target_of(url)?;
     let mut stream = open(&target, timeout_ms)?;
@@ -244,6 +313,10 @@ pub fn request(method: &str, url: &str, headers: &[(String, String)], body: Opti
         }
     }
     request.push_str("\r\n");
+    if target.secure {
+        let answer = tls_request(&target, request.as_bytes(), timeout_ms)?;
+        return parse_answer(&answer, timeout_ms);
+    }
     if let Err(error) = stream.write_all(request.as_bytes()) {
         let code = code_of(&error);
         return Err(format!("write {code} | code={code} errno={} syscall=write", errno_of(&error)));
@@ -296,9 +369,27 @@ mod tests {
 
     #[test]
     fn refuses_what_it_cannot_speak() {
-        assert!(target_of("https://example.com/").unwrap_err().contains("not https"));
         assert!(target_of("ftp://example.com/").unwrap_err().contains("invalid HTTP URL"));
         assert!(target_of("http://").unwrap_err().contains("invalid HTTP URL"));
+    }
+
+    #[test]
+    fn reads_a_secure_url() {
+        let target = target_of("https://example.com/a").unwrap();
+        assert!(target.secure);
+        assert_eq!(target.port, 443);
+        assert_eq!(target.path, "/a");
+        let target = target_of("https://example.com:8443/").unwrap();
+        assert_eq!(target.port, 8443);
+    }
+
+    #[test]
+    fn reads_an_answer_from_bytes() {
+        let answer = parse_answer(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello", 65000).unwrap();
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body, b"hello".to_vec());
+        let answer = parse_answer(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", 65000).unwrap();
+        assert_eq!(answer.body, b"hello".to_vec());
     }
 
     #[test]

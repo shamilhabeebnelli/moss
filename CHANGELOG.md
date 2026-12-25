@@ -8,6 +8,40 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**https on the Rust engine**
+
+- `https://` works on the Rust engine now, through `rustls` with the `ring` provider and `webpki-roots` for
+  the trust store. It is the only third-party code in the engine, and it is gated to non-wasm targets so the
+  browser build stays dependency free.
+- What it costs, measured rather than guessed: the release binary goes from 1,041,032 to 2,445,656 bytes,
+  a cold build from nine seconds to twenty-eight, and `Cargo.lock` holds 28 packages. The README says so in
+  the same breath as the feature.
+- The https path is in `rust/src/http.rs` next to the plain one, and it parses the answer from a byte buffer
+  rather than a stream, so a chunked or length-delimited body is read the same way on both.
+- `test/https.test.js` runs one program on both engines against the live web: `https://example.com/` answers
+  200 with the same body length and the same marker on both, and `https://expired.badssl.com/` is refused by
+  both, which is the certificate check proving itself. The test skips itself when the machine has no network.
+- Unit tests in `http.rs` cover a secure URL's port and path and the byte-buffer answer reader.
+
+**The server on the Rust engine**
+
+- `serve(port, handler)` runs on the Rust engine now: `moss-rs --serve program.json` runs the program, takes
+  the handler it registered, and serves it from two worker threads by default (`--workers N` for more), each
+  with its own machine and heap, which is the pool shape the JavaScript engine has.
+- The request value is the same map the JavaScript engine builds - `method`, `path`, `query`, `headers`,
+  `body` - and the response is read the same way: `status`, `body`, `type`, `location`. A handler that fails
+  answers 500 with `moss: <error>` in the body and `text/plain; charset=utf-8`, word for word what the
+  JavaScript server answers.
+- The request reader and the response writer are in `rust/src/serve.rs`, over the same `std::net` sockets the
+  http client uses, with tests for query decoding and status lines.
+- `test/serve.test.js` starts one server program on both engines and compares six routes: a query, a POST
+  body, a request header, a redirect, a missing page and a handler that fails. Every answer matches, including
+  the 500 body and the line number in it.
+- Found while doing it, and fixed: a served program on the JavaScript engine could not read a file, because
+  the worker's host had only `onServe` and none of the file builtins. `src/server-worker.js` now builds the
+  same host the command line does, so a server that reads its configuration from a file works on both engines.
+- Not there yet: one port per program, and no chunked request bodies. The README says so.
+
 **The web on the Rust engine**
 
 - `http_get`, `http_post`, `http_get_bytes` and `http_post_bytes` run on the Rust engine now, from
