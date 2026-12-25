@@ -56,3 +56,5 @@ jobs:
         run: node --test test/bytecode.test.js
       - name: moss compiles moss on the rust engine
         run: node --test test/selfhost-rust.test.js
+      - name: the host builtins answer the same on both engines
+        run: node --test test/bytecode-host.test.js

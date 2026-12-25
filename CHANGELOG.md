@@ -8,6 +8,27 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**The Rust engine gets a host**
+
+- Bytes are a value on the Rust engine now: `bytes_from_codes`, `bytes_codes`, `bytes_len`, `bytes_slice`,
+  `bytes_join`, `bytes_from_text`, `bytes_text`, `base64_encode` and `base64_decode`, with the same result
+  values and the same errors the JavaScript machine gives. The base64 reader and writer are in
+  `rust/src/bytes.rs`, with tests for the padding cases and for what is not base64.
+- The file host: `read_bytes`, `write_bytes`, `append_bytes`, `list_dir`, `make_dir`, `remove_file`,
+  `rename_file` and `file_size`, joining the text file calls the engine already had. Error values carry
+  Node's wording, so a program sees the same message on both engines.
+- `run(words, timeout_ms)` starts another program and gives back `status`, `timed_out`, and `stdout` and
+  `stderr` as bytes. The pipes are read on their own threads, so a child that talks a lot cannot stall the
+  wait, and a child that overruns is killed and comes back as `-1` with `timed_out` true.
+- The engine prints the lines a program printed before it failed, the way the JavaScript machine does,
+  instead of swallowing them with the error.
+- The checker in `selfhost/checker.moss` knows the new builtins, so the compiler written in moss still
+  compiles every source in the repo exactly as the reference does.
+- `test/bytecode-host.test.js` runs one program that uses all of it on both engines in a fresh directory
+  and compares the output byte for byte, checks the files and directories it made are really on disk, and
+  checks a missing program comes back as an error value in the same shape.
+- Still the JavaScript machine's alone: `http`, `inflate`, `deflate`, `deflate_raw` and `serve`.
+
 **moss compiles moss on the Rust engine**
 
 - `selfhost/` is the compiler written in moss: lexer, parser, checker, module linker and code generator,
